@@ -1,6 +1,6 @@
 # xarray-plot-annotations
 
-**Version 0.1.0 · Annotation format v1**
+**Version 0.1.1 · Annotation format v1**
 
 Keep scientific plot annotations with the data they describe. Add reference lines, thresholds, regions of interest, markers, arrows and labels to an `xarray.DataArray` or a data variable in an `xarray.Dataset`, and persist them as ordinary NetCDF attributes.
 

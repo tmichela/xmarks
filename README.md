@@ -2,7 +2,7 @@
 
 A small standalone Python package for backend-independent scientific plot annotations. Stores versioned JSON in `DataArray.attrs["plot_annotations"]`, preserving annotations alongside NetCDF/HDF5 data without a plotting-library dependency.
 
-**Status:** 0.1.0 implements annotation creation, management and validation. Rendering adapters are planned, not implemented. The bundled v1 schema is a project-defined convention, not a CF or NeXus standard.
+**Status:** 0.1.1 implements annotation creation, management and validation. Rendering adapters are planned, not implemented. The bundled v1 schema is a project-defined convention, not a CF or NeXus standard.
 
 ## Installation
 
@@ -12,10 +12,11 @@ Python 3.10+; dependencies: xarray, NumPy and jsonschema. From the source direct
 python -m pip install .
 ```
 
-Or install the supplied wheel:
+To build and install a wheel from the same directory, run:
 
 ```sh
-python -m pip install xarray_plot_annotations-0.1.0-py3-none-any.whl
+python -m pip wheel --no-deps --wheel-dir dist .
+python -m pip install dist/xarray_plot_annotations-0.1.1-py3-none-any.whl
 ```
 
 ## Quick start

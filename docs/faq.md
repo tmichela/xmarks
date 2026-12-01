@@ -2,7 +2,7 @@
 
 ## Why don't annotations appear with `da.plot()` or hvPlot?
 
-Version 0.1.0 stores and validates annotation metadata only. Plotting libraries do not know about the custom attribute. Adapters are planned; see the [roadmap](development/roadmap.md).
+Version 0.1.1 stores and validates annotation metadata only. Plotting libraries do not know about the custom attribute. Adapters are planned; see the [roadmap](development/roadmap.md).
 
 ## Is this a standard NetCDF or NeXus convention?
 

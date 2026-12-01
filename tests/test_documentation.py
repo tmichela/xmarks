@@ -5,6 +5,9 @@ import re
 import xml.etree.ElementTree as ET
 
 import pytest
+import xarray as xr
+
+from xarray_plot_annotations import get_annotations
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -27,7 +30,7 @@ def test_documentation_local_links_and_svg():
     for path in (DOCS / "assets").glob("*.svg"):
         assert ET.parse(path).getroot().tag.endswith("}svg")
     nav = re.findall(r":\s+([^\s]+\.md)\s*$", (ROOT / "mkdocs.yml").read_text(), re.M)
-    assert set(nav) == {str(p.relative_to(DOCS)) for p in DOCS.rglob("*.md")}
+    assert set(nav) == {p.relative_to(DOCS).as_posix() for p in DOCS.rglob("*.md")}
 
 
 def _python_blocks(path):
@@ -47,3 +50,20 @@ def test_documentation_python_examples(path, tmp_path, monkeypatch):
         if "# Requires scipy" in code and not importlib.util.find_spec("scipy"):
             continue
         exec(compile(code, f"{path.name}:example-{index + 1}", "exec"), namespace)
+
+
+def test_persistence_hdf5_without_scipy_example(tmp_path, monkeypatch):
+    pytest.importorskip("h5netcdf")
+    pytest.importorskip("h5py")
+    monkeypatch.chdir(tmp_path)
+    path = DOCS / "tutorials" / "persistence.md"
+    namespace = {"__name__": "__main__"}
+    for code in _python_blocks(path):
+        if "# Requires scipy" not in code:
+            exec(compile(code, str(path), "exec"), namespace)
+
+    for name in ("spectrum", "image"):
+        expected = get_annotations(namespace["ds"][name])
+        assert expected["annotations"]
+        with xr.open_dataarray("results.h5", engine="h5netcdf", group=f"results/{name}") as restored:
+            assert get_annotations(restored, validate_coords=True) == expected

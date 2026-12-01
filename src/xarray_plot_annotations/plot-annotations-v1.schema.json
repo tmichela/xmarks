@@ -99,6 +99,8 @@
     },
     "color": {
       "type": "string",
+      "minLength": 7,
+      "maxLength": 7,
       "pattern": "^#[0-9a-fA-F]{6}$",
       "description": "Opaque sRGB hex color; opacity is specified separately."
     },
@@ -184,6 +186,9 @@
           "description": "Stroke width in CSS pixels.",
           "minimum": 0,
           "default": 1.5
+        },
+        "stroke_dash": {
+          "$ref": "#/$defs/strokeStyle/properties/stroke_dash"
         },
         "stroke_opacity": {
           "type": "number",

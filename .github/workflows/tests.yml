@@ -1,0 +1,19 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra test --no-editable
+      - name: Require HDF5 backends
+        run: uv run --no-sync python -c "import h5py, h5netcdf"
+      - run: uv run --no-sync python -m pytest -q

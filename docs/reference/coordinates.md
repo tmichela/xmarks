@@ -19,8 +19,8 @@ An array with dimensions `("y", "x")` may be annotated using `coords=("x", "y")`
 | --- | --- | --- |
 | Integer or float | JSON number, in native coordinate units | Python and NumPy integer/float scalars |
 | No explicit coordinate | Zero-based numeric index | Integer or fractional positions |
-| `datetime64` | RFC 3339 string with timezone | NumPy `datetime64`, Python `datetime`/`date`, timestamp string |
-| `timedelta64` | Number of seconds | NumPy `timedelta64`, Python `timedelta`, numeric seconds |
+| `datetime64` | RFC 3339 string with timezone | NumPy `datetime64`, Python `datetime`/`date`, pandas `Timestamp`, timestamp string |
+| `timedelta64` | Number of seconds | NumPy `timedelta64`, Python `timedelta`, pandas `Timedelta`, numeric seconds |
 
 Boolean, string/categorical, complex and object-valued coordinates (including cftime) are unsupported. Ellipses require two numeric axes (not timestamps or durations). Coordinates must be referenced by nonempty string names; numeric dimension names are not supported.
 
@@ -28,9 +28,11 @@ Coordinates are not array offsets unless the dimension has no coordinate. An exp
 
 ## Time and duration
 
-NumPy datetimes are serialized in UTC, retaining fractional precision where present. Naive Python datetimes are interpreted as UTC; aware datetimes retain their offset unless normalized by their own representation. Python dates represent midnight UTC. RFC 3339 timestamps must have a timezone; leap seconds and years outside 0001–9999 are not accepted. The package rejects `NaT`. It compares timestamp ranges by their absolute UTC instants, not lexicographically.
+Use temporal objects only for coordinate positions, including range endpoints and vertices. Match each component of a position to its axis. For example, a point on `("time", "$value")` can pair a timestamp with a numeric intensity. Ellipse centers, radii and angles require numbers. Use the declared types for metadata such as IDs, labels, style widths and opacity.
 
-Durations have fixed-second semantics: `np.timedelta64(5, "ns")` becomes `5e-9`; calendar months and years are rejected. Numeric inputs to duration coordinates are interpreted as seconds even when a plot displays nanoseconds. Floating-point conversion may lose precision for extreme durations.
+NumPy datetimes and naive Python or pandas timestamps use UTC. A timezone-aware datetime is converted to the equivalent UTC instant. A Python date means midnight UTC. Timestamp strings must include `Z` or a numeric UTC offset, and the supplied offset is preserved. Range comparisons use the absolute instant, including fractional seconds. Years must be between 0001 and 9999. Leap seconds and `NaT` are invalid.
+
+Python datetimes and timedeltas have microsecond resolution. NumPy and pandas timestamps can retain nanosecond fractions. Fixed-unit durations are converted to seconds using the input resolution, so `np.timedelta64(5, "ns")` and a pandas `Timedelta` of five nanoseconds both represent `5e-9` seconds. A numeric duration is already in seconds. Calendar months and years have no fixed duration and are rejected. Floating-point seconds can round fractional values, especially when a small increment is added to a large duration.
 
 ## Ellipse rotation
 

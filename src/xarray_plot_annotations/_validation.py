@@ -7,7 +7,7 @@ from importlib.resources import files
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -51,43 +51,110 @@ def target(obj: xr.DataArray | xr.Dataset, variable: str | None = None) -> xr.Da
     raise TypeError("expected an xarray.DataArray or xarray.Dataset")
 
 
-def normalize(value: Any) -> Any:
-    """Convert common Python/NumPy scientific scalars and arrays to JSON types."""
-    # Handle temporal scalars before numpy integer and Python date classes.
-    if isinstance(value, np.datetime64):
-        if np.isnat(value):
-            raise AnnotationError("NaT is not a valid annotation value")
-        unit = np.datetime_data(value.dtype)[0]
-        if unit in {"Y", "M", "W", "D", "h", "m"}:
-            # Cast the unit in the formatting operation only; keep UTC explicit.
-            result = np.datetime_as_string(value, unit="s", timezone="UTC")
+# Exact seconds per fixed NumPy datetime or duration unit.
+_SECONDS_PER_TICK = {
+    "W": 604800, "D": 86400, "h": 3600, "m": 60, "s": 1,
+    "ms": Fraction(1, 10**3), "us": Fraction(1, 10**6),
+    "ns": Fraction(1, 10**9), "ps": Fraction(1, 10**12),
+    "fs": Fraction(1, 10**15), "as": Fraction(1, 10**18),
+}
+_TEMPORAL_TYPES = (date, timedelta, np.datetime64, np.timedelta64)
+
+
+def _duration_seconds(value: timedelta | np.timedelta64) -> float:
+    if isinstance(value, timedelta):
+        if hasattr(value, "to_timedelta64"):
+            # pandas Timedelta carries fractional microseconds outside the
+            # inherited Python timedelta fields.
+            value = value.to_timedelta64()
         else:
-            result = np.datetime_as_string(value, unit=unit, timezone="UTC")
-        return str(result)
-    if isinstance(value, np.timedelta64):
-        if np.isnat(value):
-            raise AnnotationError("NaT is not a valid annotation value")
-        if np.datetime_data(value.dtype)[0] in {"Y", "M"}:
-            raise AnnotationError("calendar months/years cannot be converted to fixed seconds")
-        return normalize(float(value / np.timedelta64(1, "s")))
+            return value / timedelta(seconds=1)
+    if np.isnat(value):
+        raise AnnotationError("NaT is not a valid annotation value")
+    unit, step = np.datetime_data(value.dtype)
+    if unit in {"Y", "M"}:
+        raise AnnotationError("calendar months/years cannot be converted to fixed seconds")
+    if unit not in _SECONDS_PER_TICK:
+        raise AnnotationError("duration requires a fixed time unit")
+    ticks = int(value.view("i8")) * step
+    return float(ticks * _SECONDS_PER_TICK[unit])
+
+
+def _numpy_timestamp(value: np.datetime64) -> str:
+    if np.isnat(value):
+        raise AnnotationError("NaT is not a valid annotation value")
+    unit, step = np.datetime_data(value.dtype)
+    if unit == "generic":
+        raise AnnotationError("timestamp requires an explicit time unit")
+    # NumPy's formatter can wrap when multiplying the raw int64 tick count.
+    ticks = int(value.view("i8")) * step
+    fraction = ""
+    try:
+        if unit in {"Y", "M"}:
+            months = ticks * 12 if unit == "Y" else ticks
+            years, month = divmod(months, 12)
+            stamp = datetime(1970 + years, month + 1, 1)
+        else:
+            scale = _SECONDS_PER_TICK[unit]
+            seconds, remainder = divmod(ticks * scale.numerator, scale.denominator)
+            stamp = datetime(1970, 1, 1) + timedelta(seconds=seconds)
+            if scale.denominator > 1:
+                # All subsecond units have a power-of-ten denominator.
+                digits = len(str(scale.denominator)) - 1
+                fraction = f".{remainder:0{digits}d}"
+    except (ValueError, OverflowError) as exc:
+        raise AnnotationError("timestamp outside the supported UTC range") from exc
+    return stamp.isoformat() + fraction + "Z"
+
+
+def _coordinate_value(value, coord, da):
+    value = _unpack(value)
+    if not isinstance(value, _TEMPORAL_TYPES):
+        return value
+    if isinstance(value, (np.timedelta64, timedelta)):
+        if da is not None and _axis_kind(da, coord) != "duration":
+            raise AnnotationError(f"duration input requires a timedelta64 coordinate, got {coord!r}")
+        return _duration_seconds(value)
+    if isinstance(value, np.datetime64):
+        return _numpy_timestamp(value)
     if isinstance(value, datetime):
         if value != value:
             raise AnnotationError("NaT is not a valid annotation value")
         if value.utcoffset() is None:
             value = value.replace(tzinfo=timezone.utc)
-        return value.isoformat().replace("+00:00", "Z")
-    if isinstance(value, date):
-        return value.isoformat() + "T00:00:00Z"
-    if isinstance(value, timedelta):
-        return normalize(value.total_seconds())
+        try:
+            utc = value.astimezone(timezone.utc)
+        except (ValueError, OverflowError) as exc:
+            raise AnnotationError("timestamp outside the supported UTC range") from exc
+        return utc.isoformat().removesuffix("+00:00") + "Z"
+    return value.isoformat() + "T00:00:00Z"
+
+
+def _unpack(value):
+    """Expose sequence elements without casting temporal scalars to integers."""
+    if isinstance(value, np.ma.MaskedArray):
+        if np.ma.is_masked(value):
+            raise AnnotationError("masked annotation values are not supported")
+        value = value.data
     if isinstance(value, np.ndarray):
-        # .tolist() turns some datetime64/timedelta64 arrays into integers.
-        return normalize(value[()]) if value.ndim == 0 else [normalize(v) for v in value]
+        return _unpack(value[()]) if value.ndim == 0 else list(value)
+    if isinstance(value, (str, bytes, bytearray, memoryview, list)):
+        return value
+    if isinstance(value, Sequence):
+        return list(value)
+    return value
+
+
+def normalize(value: Any) -> Any:
+    """Convert general JSON inputs. Temporal types require a coordinate field."""
+    value = _unpack(value)
+    if isinstance(value, _TEMPORAL_TYPES):
+        raise AnnotationError("temporal inputs are only valid in temporal coordinate positions")
     if isinstance(value, Mapping):
         if any(not isinstance(k, str) for k in value):
             raise AnnotationError("JSON object keys must be strings")
         return {str(k): normalize(v) for k, v in value.items()}
-    if isinstance(value, (tuple, list)):
+    if isinstance(value, list):
         return [normalize(v) for v in value]
     if value is None or isinstance(value, str):
         return value
@@ -101,6 +168,58 @@ def normalize(value: Any) -> Any:
             raise AnnotationError("annotation numbers must be finite")
         return result
     raise AnnotationError(f"unsupported annotation value type: {type(value).__name__}")
+
+
+# Ellipse centers, radii and angles are numeric even without a target array.
+_POSITION_FIELDS = {
+    "point": ("at",), "text": ("at",), "segment": ("start", "end"),
+    "arrow": ("start", "end"), "rectangle": ("bounds",),
+    "polyline": ("vertices",), "polygon": ("vertices",),
+}
+
+
+def _coordinate_inputs(annotation, da):
+    """Convert typed positions only where the geometry supplies an axis."""
+    annotation = _unpack(annotation)
+    if not isinstance(annotation, Mapping):
+        return annotation
+    a = dict(annotation)
+    kind = _unpack(a.get("type"))
+    if not isinstance(kind, str):
+        return a
+    if kind in {"rule", "band"}:
+        coord = _unpack(a.get("coord"))
+        if isinstance(coord, str):
+            if kind == "rule" and "value" in a:
+                a["value"] = _coordinate_value(a["value"], coord, da)
+            if kind == "band":
+                bounds = _unpack(a.get("range"))
+                if isinstance(bounds, list):
+                    a["range"] = [_coordinate_value(v, coord, da) for v in bounds]
+        return a
+
+    coords = _unpack(a.get("coords"))
+    if not isinstance(coords, list) or len(coords) != 2:
+        return a
+    coords = [_unpack(coord) for coord in coords]
+    if not all(isinstance(coord, str) for coord in coords):
+        return a
+
+    def position(values):
+        values = _unpack(values)
+        if isinstance(values, list) and len(values) == 2:
+            return [_coordinate_value(v, coord, da) for v, coord in zip(values, coords)]
+        return values  # Preserve invalid shapes for schema validation.
+
+    for field in _POSITION_FIELDS.get(kind, ()):
+        if field in a:
+            if field in {"bounds", "vertices"}:
+                rows = _unpack(a[field])
+                if isinstance(rows, list):
+                    a[field] = [position(row) for row in rows]
+            else:
+                a[field] = position(a[field])
+    return a
 
 
 def _timestamp(value: str) -> Fraction:
@@ -239,6 +358,11 @@ def _validate_geometry(a: dict, da: xr.DataArray | None) -> None:
 
 def validated(document: Mapping, da: xr.DataArray | None = None) -> dict:
     """Normalize, validate and return a detached JSON-compatible document."""
+    document = _unpack(document)
+    if isinstance(document, Mapping):
+        annotations = _unpack(document.get("annotations"))
+        if isinstance(annotations, list):
+            document = {**document, "annotations": [_coordinate_inputs(a, da) for a in annotations]}
     doc = normalize(document)
     err = best_match(_VALIDATOR.iter_errors(doc))
     if err is not None:

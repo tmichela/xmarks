@@ -1,6 +1,6 @@
 # Development roadmap
 
-The metadata package, schema validation and persistence API form the foundation. The next steps should add rendering without coupling scientific analysis code to a specific plotting library. These are proposed milestones; none of the rendering steps has been implemented in 0.1.0.
+The metadata package, schema validation and persistence API form the foundation. The next steps should add rendering without coupling scientific analysis code to a specific plotting library. These are proposed milestones; none of the rendering steps has been implemented in 0.1.1.
 
 ## 1. Shared renderer infrastructure
 

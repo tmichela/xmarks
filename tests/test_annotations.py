@@ -1,8 +1,10 @@
-from datetime import datetime, timedelta, timezone
+from collections import UserList
+from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import xarray as xr
 from jsonschema import Draft202012Validator
@@ -161,6 +163,198 @@ def test_duration():
         a.ellipse(("delay", "$value"), (0, 0), (1, 1))
 
 
+@pytest.fixture
+def temporal_plane():
+    return xr.DataArray([[1.0]], dims=("time", "delay"), coords={
+        "time": np.array(["2026-01-01"], dtype="datetime64[ns]"),
+        "delay": np.array([0], dtype="timedelta64[ns]"),
+    })
+
+
+@pytest.mark.parametrize(("value", "seconds"), [
+    (np.timedelta64(1, "as"), 1e-18),
+    (np.timedelta64(2**62, "m"), 60 * 2**62),
+    (np.timedelta64(-4, "3D"), -12 * 86400),
+    (np.timedelta64(2**62, "W"), 2**62 * 7 * 86400),
+    (np.timedelta64(3, "5ps"), 15e-12),
+    (np.timedelta64(-3, "fs"), -3e-15),
+    (np.timedelta64(7, "as"), 7e-18),
+])
+def test_numpy_duration_seconds(temporal_plane, value, seconds):
+    annotate(temporal_plane).rule("delay", value)
+    stored = get_annotations(temporal_plane, validate_coords=True)["annotations"][0]
+    assert stored["value"] == pytest.approx(seconds, rel=1e-15, abs=0)
+
+
+def test_pandas_duration_index_scalars():
+    da = xr.DataArray([0, 0], dims="lag", coords={"lag": np.array([1, 2], dtype="m8[ns]")})
+    first, second = da.indexes["lag"]
+    annotate(da).rule("lag", first).band("lag", [first, second])
+    rule, band = get_annotations(da, validate_coords=True)["annotations"]
+    assert rule["value"] == 1e-9
+    assert band["range"] == [1e-9, 2e-9]
+
+
+@pytest.mark.parametrize(("value", "utc"), [
+    (datetime(2026, 1, 1, tzinfo=timezone(timedelta(seconds=30))),
+     "2025-12-31T23:59:30Z"),
+    (pd.Timestamp("2026-01-01T00:00:00.123456789+05:30"),
+     "2025-12-31T18:30:00.123456789Z"),
+    (pd.Timestamp("2025-12-31T23:59:30.123456789Z").tz_convert(timezone(timedelta(seconds=30))),
+     "2025-12-31T23:59:30.123456789Z"),
+    (np.datetime64(3, "5ns"), "1970-01-01T00:00:00.000000015Z"),
+])
+def test_timestamp_instant_and_precision(temporal_plane, value, utc):
+    annotate(temporal_plane).rule("time", value)
+    stored = get_annotations(temporal_plane, validate_coords=True)["annotations"][0]
+    assert pd.Timestamp(stored["value"]) == pd.Timestamp(utc)
+
+
+@pytest.mark.parametrize(("value", "utc"), [
+    (np.datetime64(2**62, "4ns"), "2554-07-21T23:34:33.709551616Z"),
+    (np.datetime64(-(2**62), "4ns"), "1385-06-12T00:25:26.290448384Z"),
+    (np.datetime64(-1, "ps"), "1969-12-31T23:59:59.999999999999Z"),
+], ids=["positive-4ns", "negative-4ns", "negative-picosecond"])
+def test_numpy_timestamp_exact_utc(temporal_plane, value, utc):
+    annotate(temporal_plane).rule("time", value)
+    stored = get_annotations(temporal_plane, validate_coords=True)["annotations"][0]
+    assert stored["value"] == utc
+
+
+@pytest.mark.parametrize("value", [
+    np.datetime64("0000", "Y"),
+    np.datetime64("10000", "Y"),
+    np.datetime64(2**62, "4Y"),
+    np.datetime64(-(2**62), "4M"),
+], ids=["year-zero", "year-10000", "huge-multiplied-years", "huge-multiplied-months"])
+def test_numpy_timestamp_rejects_out_of_range_year(temporal_plane, value):
+    with pytest.raises(AnnotationError):
+        annotate(temporal_plane).rule("time", value)
+
+
+@pytest.mark.parametrize("coords", [("time", "delay"), ("delay", "time")])
+def test_mixed_temporal_rectangle(temporal_plane, coords):
+    # The lower corner's local date is later but its UTC instant is 1 ns earlier.
+    times = [pd.Timestamp("2026-01-01T00:00:00+01:00"),
+             np.datetime64("2025-12-31T23:00:00.000000001")]
+    delays = [timedelta(seconds=-2), np.timedelta64(3, "s")]
+    columns = {"time": times, "delay": delays}
+    bounds = list(zip(columns[coords[0]], columns[coords[1]]))
+    rectangle = {"type": "rectangle", "coords": coords, "bounds": bounds}
+    doc = {"version": 1, "annotations": [rectangle]}
+    validate_annotations(doc)
+    set_annotations(temporal_plane, doc)
+    stored = get_annotations(temporal_plane, validate_coords=True)["annotations"][0]
+    assert stored["coords"] == list(coords)
+    time_axis = coords.index("time")
+    assert [pd.Timestamp(p[time_axis]) for p in stored["bounds"]] == [
+        pd.Timestamp("2025-12-31T23:00:00Z"), pd.Timestamp("2025-12-31T23:00:00.000000001Z"),
+    ]
+    assert [p[coords.index("delay")] for p in stored["bounds"]] == [-2, 3]
+
+    original = temporal_plane.attrs[ATTR_NAME]
+    for axis in (0, 1):
+        reversed_bounds = [list(p) for p in bounds]
+        reversed_bounds[0][axis], reversed_bounds[1][axis] = bounds[1][axis], bounds[0][axis]
+        with pytest.raises(AnnotationError):
+            annotate(temporal_plane).rectangle(coords, reversed_bounds)
+        assert temporal_plane.attrs[ATTR_NAME] == original
+
+
+@pytest.mark.parametrize("coords", [("delay", "$value"), ("$value", "delay")])
+def test_duration_in_mixed_numeric_plane(temporal_plane, coords):
+    duration = pd.Timedelta(5, unit="ns")
+    values = {"delay": duration, "$value": 2}
+    position = [values[coord] for coord in coords]
+    builder = annotate(temporal_plane).point(coords, position)
+    stored = builder.document["annotations"][0]["at"]
+    assert stored[coords.index("delay")] == pytest.approx(5e-9, rel=1e-15, abs=0)
+    assert stored[coords.index("$value")] == 2
+    original = temporal_plane.attrs[ATTR_NAME]
+    with pytest.raises(AnnotationError):
+        builder.point(coords, position[::-1])
+    assert temporal_plane.attrs[ATTR_NAME] == original
+
+
+@pytest.mark.parametrize("annotation", [
+    {"type": "rule", "coord": "x", "value": 1, "label": date(2026, 1, 1)},
+    {"type": "rule", "coord": "x", "value": 1, "id": np.datetime64("2026-01-01")},
+    {"type": "rule", "coord": date(2026, 1, 1), "value": 1},
+    {"type": "rule", "coord": "x", "value": 1, "style": {"stroke_width": timedelta(seconds=1)}},
+    {"type": "text", "coords": ["x", "y"], "at": [1, 2], "label": "peak",
+     "label_style": {"offset": [0, pd.Timedelta(seconds=1)]}},
+    {"type": "ellipse", "coords": ["x", "y"], "center": [0, 0], "radii": [1, np.timedelta64(1, "s")]},
+    {"type": "ellipse", "coords": ["x", "y"], "center": [0, 0], "radii": [1, 1],
+     "angle_deg": timedelta(seconds=1)},
+    {"type": "ellipse", "coords": ["x", "y"], "center": [timedelta(seconds=1), 0], "radii": [1, 1]},
+], ids=["label", "id", "coord", "stroke-width", "label-offset", "radius", "angle", "ellipse-center"])
+@pytest.mark.parametrize("with_target", [False, True])
+def test_temporal_input_in_wrong_field(image, annotation, with_target):
+    # A timestamp-like name really exists, so coordinate resolution alone cannot reject the date.
+    image = image.assign_coords({"2026-01-01T00:00:00Z": 0})
+    document = {"version": 1, "annotations": [annotation]}
+    with pytest.raises(AnnotationError):
+        validate_annotations(document, image if with_target else None)
+
+
+@pytest.mark.parametrize(("coord", "value"), [
+    ("$value", timedelta(seconds=1)),
+    ("time", np.timedelta64(1, "ns")),
+    ("delay", date(2026, 1, 1)),
+    ("time", pd.NaT),
+    ("delay", np.timedelta64("NaT")),
+    ("delay", np.timedelta64(2, "3Y")),
+])
+def test_invalid_temporal_replacement_is_atomic(temporal_plane, coord, value):
+    annotate(temporal_plane).rule("delay", 0, id="original")
+    original = temporal_plane.attrs[ATTR_NAME]
+    replacement = {"version": 1, "annotations": [
+        {"type": "rule", "coord": "delay", "value": 2},
+        {"type": "rule", "coord": coord, "value": value},
+    ]}
+    with pytest.raises(AnnotationError):
+        set_annotations(temporal_plane, replacement)
+    assert temporal_plane.attrs[ATTR_NAME] == original
+
+
+def test_general_sequences(image):
+    coords = UserList(["x", "y"])
+    points = UserList([range(2), range(2, 4)])
+    line = {"type": "polyline", "coords": coords, "vertices": points}
+    document = {"version": 1, "annotations": UserList([line])}
+    validate_annotations(document)
+    set_annotations(image, document)
+    annotate(image).point(coords, range(4, 6))
+    assert get_annotations(image)["annotations"] == [
+        {"type": "polyline", "coords": ["x", "y"], "vertices": [[0, 1], [2, 3]]},
+        {"type": "point", "coords": ["x", "y"], "at": [4, 5]},
+    ]
+
+
+def test_fully_unmasked_positions(image):
+    bounds = np.ma.array([[0, 1], [2, 3]], mask=False)
+    builder = annotate(image).rectangle(("x", "y"), bounds).band("x", range(2))
+    rectangle, band = builder.document["annotations"]
+    assert rectangle["bounds"] == [[0, 1], [2, 3]]
+    assert band["range"] == [0, 1]
+
+
+@pytest.mark.parametrize("position", [
+    bytes([1, 2]), bytearray([1, 2]), memoryview(bytes([1, 2])),
+    np.ma.array([1, 2], mask=[False, True]), [0, np.ma.masked],
+    [0, np.ma.array(2, mask=True)],
+], ids=["bytes", "bytearray", "memoryview", "masked-array", "masked-element", "masked-scalar"])
+def test_invalid_container_extend_is_atomic(image, position):
+    builder = annotate(image).rule("x", 1, id="original")
+    original = image.attrs[ATTR_NAME]
+    with pytest.raises(AnnotationError):
+        builder.extend([
+            {"type": "rule", "coord": "x", "value": 2},
+            {"type": "point", "coords": ["x", "y"], "at": position},
+        ])
+    assert image.attrs[ATTR_NAME] == original
+
+
 def test_categorical():
     da = xr.DataArray([1, 2], dims="channel", coords={"channel": ["a", "b"]})
     with pytest.raises(AnnotationError, match="unsupported dtype"):
@@ -222,3 +416,45 @@ def test_style_merge(image):
     assert a.document["annotations"][0]["style"] == {"stroke_color": "#FFFFFF", "stroke_dash": "dashed"}
     with pytest.raises(AnnotationError, match="duplicate style"):
         a.rule("x", 1, style={"stroke_width": 2}, stroke_width=3)
+
+
+def test_mixed_case_rgb_colors(image):
+    color = "#aB12Ef"
+    a = annotate(image).point(
+        ("x", "y"), (0, 0), stroke_color=color, fill_color=color,
+        label="Peak", label_style={"color": color},
+    )
+    point = a.document["annotations"][0]
+    assert point["style"] == {"stroke_color": color, "fill_color": color}
+    assert point["label_style"] == {"color": color}
+
+
+def test_rule_stroke_color_rejects_trailing_newline(image):
+    with pytest.raises(AnnotationError):
+        annotate(image).rule("x", 1, stroke_color="#aB12Ef\n")
+
+
+@pytest.mark.parametrize("options", [
+    {"stroke_color": "#aB12Ef\n"},
+    {"fill_color": "#aB12Ef\n"},
+    {"label": "Peak", "label_style": {"color": "#aB12Ef\n"}},
+], ids=["stroke", "fill", "label"])
+def test_point_color_rejects_trailing_newline(image, options):
+    with pytest.raises(AnnotationError):
+        annotate(image).point(("x", "y"), (0, 0), **options)
+
+
+def test_dashed_point_outline(image):
+    a = annotate(image).point(("x", "y"), (0, 0), stroke_dash="dashed")
+    assert a.document["annotations"][0]["style"] == {"stroke_dash": "dashed"}
+
+
+@pytest.mark.parametrize("dash", ["solid", "dotted", "dashdot"])
+def test_point_outline_dash(image, dash):
+    a = annotate(image).point(("x", "y"), (0, 0), stroke_dash=dash)
+    assert a.document["annotations"][0]["style"] == {"stroke_dash": dash}
+
+
+def test_point_outline_rejects_unknown_dash(image):
+    with pytest.raises(AnnotationError):
+        annotate(image).point(("x", "y"), (0, 0), stroke_dash="striped")

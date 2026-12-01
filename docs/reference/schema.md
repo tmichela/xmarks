@@ -117,4 +117,4 @@ Bounds relative to the sampled coordinate extent are deliberately not validated.
 
 ## Versioning
 
-The package release version and the annotation document version are independent. Changing documentation or implementation without changing the format does not require changing `version`. Incompatible format changes need a new document version and an explicit migration path. No migration API is implemented in 0.1.0.
+The package release version and the annotation document version are independent. Changing documentation or implementation without changing the format does not require changing `version`. Incompatible format changes need a new document version and an explicit migration path. No migration API is implemented in 0.1.1.

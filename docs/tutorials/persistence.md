@@ -35,15 +35,15 @@ with xr.open_dataarray("spectrum.nc", engine="scipy") as restored:
 
 ## NetCDF4-compatible groups inside HDF5
 
-Install `h5netcdf` and `h5py` for this example. Use a new file, or carefully manage appending to existing groups. These groups must be compatible with the selected NetCDF engine; the package does not make arbitrary HDF5 structures NetCDF-compatible.
+Start with the annotated Dataset `ds` from the first example and install `h5netcdf` and `h5py`. Each group stores one variable and its annotations. Use a fresh file for this example. When working with existing HDF5 groups, check that their structure is compatible with the selected NetCDF engine.
 
 ```python
 # Requires h5netcdf and h5py.
-image = ds.image
-image.to_netcdf("results.h5", engine="h5netcdf", group="results/image", mode="w")
-spectrum.to_netcdf("results.h5", engine="h5netcdf", group="results/spectrum", mode="a")
-with xr.open_dataarray("results.h5", engine="h5netcdf", group="results/image") as restored:
-    assert get_annotations(restored, validate_coords=True) == get_annotations(image)
+ds.image.to_netcdf("results.h5", engine="h5netcdf", group="results/image", mode="w")
+ds.spectrum.to_netcdf("results.h5", engine="h5netcdf", group="results/spectrum", mode="a")
+for name in ("image", "spectrum"):
+    with xr.open_dataarray("results.h5", engine="h5netcdf", group=f"results/{name}") as restored:
+        assert get_annotations(restored, validate_coords=True) == get_annotations(ds[name])
 ```
 
 `mode="w"` replaces the file. Do not use it on an existing experimental HDF5 file unless replacement is intended. Use `mode="a"` carefully: appending to an existing group is not an atomic metadata-only update and can overwrite existing variables. Neither xarray nor this library provides concurrent-write synchronization here.
