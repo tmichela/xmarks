@@ -1,8 +1,8 @@
 """Keep the documentation examples and downloadable format files in sync."""
-from pathlib import Path
 import importlib.util
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 import xarray as xr
@@ -29,12 +29,12 @@ def test_documentation_local_links_and_svg():
             assert (page.parent / link.split("#", 1)[0]).exists(), (page, link)
     for path in (DOCS / "assets").glob("*.svg"):
         assert ET.parse(path).getroot().tag.endswith("}svg")
-    nav = re.findall(r":\s+([^\s]+\.md)\s*$", (ROOT / "mkdocs.yml").read_text(), re.M)
+    nav = re.findall(r":\s+([^\s]+\.md)\s*$", (ROOT / "mkdocs.yml").read_text(), re.MULTILINE)
     assert set(nav) == {p.relative_to(DOCS).as_posix() for p in DOCS.rglob("*.md")}
 
 
 def _python_blocks(path):
-    return re.findall(r"^```python\n(.*?)^```\s*$", path.read_text(encoding="utf-8"), re.M | re.S)
+    return re.findall(r"^```python\n(.*?)^```\s*$", path.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
 
 
 @pytest.mark.parametrize("path", [ROOT / "README.md", *sorted(DOCS.rglob("*.md"))], ids=lambda p: str(p.relative_to(ROOT)))
@@ -49,7 +49,8 @@ def test_documentation_python_examples(path, tmp_path, monkeypatch):
             continue
         if "# Requires scipy" in code and not importlib.util.find_spec("scipy"):
             continue
-        exec(compile(code, f"{path.name}:example-{index + 1}", "exec"), namespace)
+        # Run checked-in examples in the shared namespace used by each page.
+        exec(compile(code, f"{path.name}:example-{index + 1}", "exec"), namespace)  # noqa: S102
 
 
 def test_persistence_hdf5_without_scipy_example(tmp_path, monkeypatch):
@@ -60,7 +61,8 @@ def test_persistence_hdf5_without_scipy_example(tmp_path, monkeypatch):
     namespace = {"__name__": "__main__"}
     for code in _python_blocks(path):
         if "# Requires scipy" not in code:
-            exec(compile(code, str(path), "exec"), namespace)
+            # Run the checked-in tutorial and retain its dataset for assertions.
+            exec(compile(code, str(path), "exec"), namespace)  # noqa: S102
 
     for name in ("spectrum", "image"):
         expected = get_annotations(namespace["ds"][name])

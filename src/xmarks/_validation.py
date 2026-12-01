@@ -1,13 +1,14 @@
 """JSON normalization and structural/semantic validation; no plotting imports."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
-from fractions import Fraction
-from importlib.resources import files
 import json
 import math
 import re
 from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime, timedelta
+from fractions import Fraction
+from importlib.resources import files
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -118,12 +119,13 @@ def _coordinate_value(value, coord, da):
     if isinstance(value, np.datetime64):
         return _numpy_timestamp(value)
     if isinstance(value, datetime):
-        if value != value:
+        # pandas NaT is a datetime subclass that compares unequal to itself.
+        if value != value:  # noqa: PLR0124
             raise AnnotationError("NaT is not a valid annotation value")
         if value.utcoffset() is None:
-            value = value.replace(tzinfo=timezone.utc)
+            value = value.replace(tzinfo=UTC)
         try:
-            utc = value.astimezone(timezone.utc)
+            utc = value.astimezone(UTC)
         except (ValueError, OverflowError) as exc:
             raise AnnotationError("timestamp outside the supported UTC range") from exc
         return utc.isoformat().removesuffix("+00:00") + "Z"
@@ -352,7 +354,7 @@ def _validate_geometry(a: dict, da: xr.DataArray | None) -> None:
         raise AnnotationError(f"{typ} endpoints must be distinct")
     if typ == "polygon":
         _validate_polygon(points)
-    if typ == "polyline" and any(a == b for a, b in zip(points, points[1:])):
+    if typ == "polyline" and any(a == b for a, b in pairwise(points)):
         raise AnnotationError("polyline consecutive vertices must be distinct")
 
 

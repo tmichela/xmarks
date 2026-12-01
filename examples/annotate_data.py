@@ -1,7 +1,9 @@
 """Runnable annotation example; no plotting libraries required."""
 import json
+
 import numpy as np
 import xarray as xr
+
 from xmarks import annotate, get_annotations
 
 energy = np.linspace(8, 12, 400)

@@ -1,6 +1,6 @@
+import json
 from collections import UserList
 from datetime import date, datetime, timedelta, timezone
-import json
 from pathlib import Path
 
 import numpy as np
@@ -10,8 +10,14 @@ import xarray as xr
 from jsonschema import Draft202012Validator
 
 from xmarks import (
-    ATTR_NAME, AnnotationError, annotate, clear_annotations, get_annotations,
-    schema, set_annotations, validate_annotations,
+    ATTR_NAME,
+    AnnotationError,
+    annotate,
+    clear_annotations,
+    get_annotations,
+    schema,
+    set_annotations,
+    validate_annotations,
 )
 
 

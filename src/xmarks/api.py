@@ -1,13 +1,20 @@
 """Public API for storing plot annotation metadata on xarray objects."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import json
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import xarray as xr
 
-from ._validation import ATTR_NAME, VERSION, AnnotationError, decode, schema, target, validated
+from ._validation import (
+    ATTR_NAME,
+    VERSION,
+    AnnotationError,
+    decode,
+    target,
+    validated,
+)
 
 XarrayObject = xr.DataArray | xr.Dataset
 
