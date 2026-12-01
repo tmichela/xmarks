@@ -55,6 +55,10 @@ mkdocs.yml                            navigation and build configuration
 
 ## Packaging
 
-Install the build frontend (`python -m pip install build`), then build distributions using `python -m build`. The source distribution includes the docs, examples and tests; the wheel installs the Python library and its schema. The documentation site is built separately. Check a fresh wheel installation before releasing.
+Run `uv build --no-sources` to build the source distribution and wheel in `dist/`. The source distribution includes the docs, examples and tests. The wheel installs the library and its schema.
+
+For the first PyPI release, register a pending Trusted Publisher for `xmarks` with the GitHub repository owner and name, workflow filename `publish.yml`, and environment `pypi`. Create the matching `pypi` environment in GitHub. See the [PyPI setup guide](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).
+
+Publish a GitHub Release for the commit containing the intended version in `pyproject.toml`. The workflow builds both distributions, checks the schema in the installed wheel, and uploads the artifacts to PyPI with `uv publish`.
 
 No license has been assigned to the draft package. Select a license, maintainer metadata and repository URLs before public release; do not assume that distribution of this draft establishes a public open-source license.
