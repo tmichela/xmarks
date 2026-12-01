@@ -8,7 +8,7 @@ Use Python 3.10 or later. From the extracted source distribution:
 python -m pip install .
 ```
 
-For an editable development installation, use `python -m pip install -e .`. If you have the wheel, install it with `python -m pip install xarray_plot_annotations-0.1.1-py3-none-any.whl`. No public package index publication is assumed.
+For an editable development installation, use `python -m pip install -e .`. If you have the wheel, install it with `python -m pip install xmarks-0.1.1-py3-none-any.whl`. No public package index publication is assumed.
 
 Runtime dependencies are NumPy, xarray and jsonschema (4.18 or later). To write HDF5-backed NetCDF files, install `h5netcdf` and `h5py` separately. No plotting libraries are needed.
 
@@ -18,7 +18,7 @@ Runtime dependencies are NumPy, xarray and jsonschema (4.18 or later). To write 
 import json
 import numpy as np
 import xarray as xr
-from xarray_plot_annotations import annotate, get_annotations, ATTR_NAME
+from xmarks import annotate, get_annotations, ATTR_NAME
 
 energy = np.linspace(8, 12, 400)
 da = xr.DataArray(

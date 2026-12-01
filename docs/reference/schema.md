@@ -1,6 +1,6 @@
 # Annotation schema v1
 
-The format is JSON, stored as a string in an xarray variable's `plot_annotations` attribute. The normative structural definition is the bundled [JSON Schema Draft 2020-12](../assets/plot-annotations-v1.schema.json). [Spectrum](../assets/plot-annotations-spectrum.json) and [image](../assets/plot-annotations-image.json) documents are also available as JSON.
+The format is JSON, stored as a string in an xarray variable's `xmarks` attribute. The normative structural definition is the bundled [JSON Schema Draft 2020-12](../assets/xmarks-v1.schema.json). [Spectrum](../assets/xmarks-spectrum.json) and [image](../assets/xmarks-image.json) documents are also available as JSON.
 
 This is a project-defined format. It is not a registered CF, NeXus, Vega-Lite or Plotly extension.
 
@@ -117,4 +117,4 @@ Bounds relative to the sampled coordinate extent are deliberately not validated.
 
 ## Versioning
 
-The package release version and the annotation document version are independent. Changing documentation or implementation without changing the format does not require changing `version`. Incompatible format changes need a new document version and an explicit migration path. No migration API is implemented in 0.1.1.
+The current xmarks format uses `"version": 1`. During development, the schema may change before the first release.

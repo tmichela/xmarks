@@ -7,7 +7,7 @@ For an `xr.Dataset`, pass `variable=` to specify a data variable. Metadata is st
 ```python
 import numpy as np
 import xarray as xr
-from xarray_plot_annotations import annotate, get_annotations, ATTR_NAME
+from xmarks import annotate, get_annotations, ATTR_NAME
 
 spectrum = xr.DataArray([0.2, 1.0, 0.3], dims="energy",
                         coords={"energy": [9., 9.5, 10.]}, name="spectrum")
@@ -52,7 +52,7 @@ To persist a whole Dataset, use `ds.to_netcdf(...)` and `xr.open_dataset(...)`; 
 
 ## Storage representation
 
-`attrs["plot_annotations"]` is a compact JSON string, ASCII-escaped for compatibility with NetCDF attribute encodings. Unicode labels round-trip through JSON decoding. The document contains version, geometry, styling and optional IDs; no Python objects or binary plotting state are serialized.
+`attrs["xmarks"]` is a compact JSON string, ASCII-escaped for compatibility with NetCDF attribute encodings. Unicode labels round-trip through JSON decoding. The document contains version, geometry, styling and optional IDs; no Python objects or binary plotting state are serialized.
 
 HDF5 readers can access the attribute directly on the relevant data-variable dataset. JSON-only clients can use the [schema](../reference/schema.md) without importing the Python library. They must still implement semantic validation and coordinate resolution if needed.
 

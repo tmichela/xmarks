@@ -22,11 +22,11 @@ mkdocs build --strict
 
 Markdown pages can also be read directly in the repository. The generated `site/` directory is a build product and is not required for the Python package. Update API examples and reference tables when changing implementation. The diagrams are explanatory SVG illustrations, not screenshots from a working plotting adapter.
 
-The canonical JSON Schema lives at `src/xarray_plot_annotations/plot-annotations-v1.schema.json`. The copies in `docs/assets/` are included so the website can serve standalone downloads. After an intentional schema or example change, synchronize them:
+The canonical JSON Schema lives at `src/xmarks/xmarks-v1.schema.json`. The copies in `docs/assets/` are included so the website can serve standalone downloads. After an intentional schema or example change, synchronize them:
 
 ```sh
-cp src/xarray_plot_annotations/plot-annotations-v1.schema.json docs/assets/
-cp examples/plot-annotations-*.json docs/assets/
+cp src/xmarks/xmarks-v1.schema.json docs/assets/
+cp examples/xmarks-*.json docs/assets/
 ```
 
 A test checks that these copies match the originals.
@@ -34,11 +34,11 @@ A test checks that these copies match the originals.
 ## Source layout
 
 ```text
-src/xarray_plot_annotations/
+src/xmarks/
     __init__.py                       public exports
     api.py                            xarray metadata and fluent builder
     _validation.py                    normalization and semantic validation
-    plot-annotations-v1.schema.json   normative structural schema
+    xmarks-v1.schema.json             normative structural schema
     py.typed                          typing marker
 examples/                             runnable examples and JSON fixtures
 tests/                                package and documentation tests
@@ -51,7 +51,6 @@ mkdocs.yml                            navigation and build configuration
 - Keep `api.py` and `_validation.py` independent of rendering libraries. Do not compute data values to validate annotation coordinates.
 - Preserve metadata on validation failure. Normalize supported inputs before schema validation, then check semantic constraints.
 - Add positive and negative tests for new annotation behavior. Test round trips, Dataset isolation and attribute-only mutations.
-- Treat incompatible schema changes as a new document version, with migration tests. Maintain existing v1 interpretation for valid documents.
 - Keep labels plain text and avoid arbitrary expressions or serialized Python objects.
 
 ## Packaging

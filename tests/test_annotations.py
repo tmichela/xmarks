@@ -9,7 +9,7 @@ import pytest
 import xarray as xr
 from jsonschema import Draft202012Validator
 
-from xarray_plot_annotations import (
+from xmarks import (
     ATTR_NAME, AnnotationError, annotate, clear_annotations, get_annotations,
     schema, set_annotations, validate_annotations,
 )
@@ -383,8 +383,8 @@ def test_corrupt_metadata(image, raw):
 
 
 @pytest.mark.parametrize("name", ["spectrum", "image"])
-def test_original_examples(name, image):
-    document = json.loads((Path(__file__).parents[1] / "examples" / f"plot-annotations-{name}.json").read_text())
+def test_example_documents(name, image):
+    document = json.loads((Path(__file__).parents[1] / "examples" / f"xmarks-{name}.json").read_text())
     da = image if name == "image" else xr.DataArray([1, 2], dims="energy", coords={"energy": [9.5, 12.]})
     set_annotations(da, document)
     assert get_annotations(da) == document
@@ -402,6 +402,16 @@ def test_netcdf_roundtrip(image, tmp_path, engine, module):
     with xr.open_dataarray(p, **options) as loaded:
         assert get_annotations(loaded, validate_coords=True) == get_annotations(image)
         xr.testing.assert_identical(loaded, image)
+
+
+def test_annotation_storage_key(image):
+    image.attrs["plot_annotations"] = "unrelated metadata"
+    assert get_annotations(image)["annotations"] == []
+    annotate(image).rule("x", 1)
+    assert json.loads(image.attrs["xmarks"]) == get_annotations(image)
+    clear_annotations(image)
+    assert "xmarks" not in image.attrs
+    assert image.attrs["plot_annotations"] == "unrelated metadata"
 
 
 def test_schema_is_detached():

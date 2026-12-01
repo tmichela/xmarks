@@ -7,7 +7,7 @@ Use named coordinates for features along a measurement axis and `$value` for the
 ```python
 import numpy as np
 import xarray as xr
-from xarray_plot_annotations import annotate, get_annotations
+from xmarks import annotate, get_annotations
 
 energy = np.linspace(8, 12, 400)
 spectrum = xr.DataArray(np.exp(-((energy - 9.5) / 0.3)**2),

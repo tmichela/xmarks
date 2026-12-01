@@ -62,7 +62,7 @@ Alignment, clipping, collision avoidance, and default offsets are renderer decis
 
 ```python
 import xarray as xr
-from xarray_plot_annotations import annotate, get_annotations
+from xmarks import annotate, get_annotations
 
 da = xr.DataArray([1., 2., 3.], dims="energy")
 annotate(da).rule("energy", 1.5, label="Edge",

@@ -7,14 +7,14 @@ import xml.etree.ElementTree as ET
 import pytest
 import xarray as xr
 
-from xarray_plot_annotations import get_annotations
+from xmarks import get_annotations
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 
 
 def test_documented_schema_and_examples_match():
-    canonical = ROOT / "src/xarray_plot_annotations/plot-annotations-v1.schema.json"
+    canonical = ROOT / "src/xmarks/xmarks-v1.schema.json"
     assert (DOCS / "assets" / canonical.name).read_bytes() == canonical.read_bytes()
     for path in (ROOT / "examples").glob("*.json"):
         assert (DOCS / "assets" / path.name).read_bytes() == path.read_bytes()

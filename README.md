@@ -1,8 +1,8 @@
-# xarray-plot-annotations
+# xmarks
 
-A small standalone Python package for backend-independent scientific plot annotations. Stores versioned JSON in `DataArray.attrs["plot_annotations"]`, preserving annotations alongside NetCDF/HDF5 data without a plotting-library dependency.
+A small standalone Python package for backend-independent scientific plot annotations. Stores versioned JSON in `DataArray.attrs["xmarks"]`, preserving annotations alongside NetCDF/HDF5 data without a plotting-library dependency.
 
-**Status:** 0.1.1 implements annotation creation, management and validation. Rendering adapters are planned, not implemented. The bundled v1 schema is a project-defined convention, not a CF or NeXus standard.
+**Status:** The unreleased 0.1.1 development version implements annotation creation, management and validation. Rendering adapters are planned, not implemented. The bundled v1 schema is a project-defined convention, not a CF or NeXus standard.
 
 ## Installation
 
@@ -16,7 +16,7 @@ To build and install a wheel from the same directory, run:
 
 ```sh
 python -m pip wheel --no-deps --wheel-dir dist .
-python -m pip install dist/xarray_plot_annotations-0.1.1-py3-none-any.whl
+python -m pip install dist/xmarks-0.1.1-py3-none-any.whl
 ```
 
 ## Quick start
@@ -24,7 +24,7 @@ python -m pip install dist/xarray_plot_annotations-0.1.1-py3-none-any.whl
 ```python
 import numpy as np
 import xarray as xr
-from xarray_plot_annotations import annotate, get_annotations
+from xmarks import annotate, get_annotations
 
 energy = np.linspace(8, 12, 400)
 spectrum = xr.DataArray(
@@ -92,7 +92,7 @@ mkdocs serve
 mkdocs build --strict
 ```
 
-The [machine-readable schema](src/xarray_plot_annotations/plot-annotations-v1.schema.json) is also installed with the library and available from `schema()`.
+The [machine-readable schema](src/xmarks/xmarks-v1.schema.json) is also installed with the library and available from `schema()`.
 
 ## Next development steps
 

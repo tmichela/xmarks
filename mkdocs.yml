@@ -1,4 +1,4 @@
-site_name: xarray-plot-annotations
+site_name: xmarks
 site_description: Backend-independent plot annotations for xarray objects
 site_dir: site
 theme:

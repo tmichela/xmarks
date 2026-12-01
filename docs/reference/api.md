@@ -1,12 +1,12 @@
 # Python API reference
 
-All public names are imported from `xarray_plot_annotations`. No plotting library is imported by the package.
+All public names are imported from `xmarks`. No plotting library is imported by the package.
 
 ## Types and constants
 
 | Public name | Description |
 | --- | --- |
-| `ATTR_NAME` | The string `"plot_annotations"`, used as the variable attribute key. |
+| `ATTR_NAME` | The string `"xmarks"`, used as the variable attribute key. |
 | `VERSION` | The integer `1`, identifying the document format (not the Python package release). |
 | `AnnotationError` | A `ValueError` subclass for invalid metadata, geometry, coordinates or variable selection. |
 | `Annotator` | The fluent builder class. |
@@ -89,7 +89,7 @@ For `text`, styling is provided only through `label_style`. The complete set of 
 
 ```python
 import xarray as xr
-from xarray_plot_annotations import annotate
+from xmarks import annotate
 
 da = xr.DataArray([1., 2., 3.], dims="x")
 (annotate(da)

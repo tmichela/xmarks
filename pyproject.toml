@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "xarray-plot-annotations"
+name = "xmarks"
 version = "0.1.1"
 description = "Backend-independent scientific plot annotations for xarray objects"
 readme = "README.md"
@@ -18,7 +18,7 @@ docs = ["mkdocs>=1.6,<2"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-xarray_plot_annotations = ["*.json", "py.typed"]
+xmarks = ["*.json", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -7,7 +7,7 @@ Images usually have two spatial dimensions. Pass the coordinate names in geometr
 ```python
 import numpy as np
 import xarray as xr
-from xarray_plot_annotations import annotate, get_annotations
+from xmarks import annotate, get_annotations
 
 y, x = np.indices((256, 256))
 image = xr.DataArray(np.exp(-((x - 128)**2 + (y - 128)**2) / (2 * 35**2)),

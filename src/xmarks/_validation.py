@@ -15,7 +15,7 @@ import xarray as xr
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
-ATTR_NAME = "plot_annotations"
+ATTR_NAME = "xmarks"
 VERSION = 1
 
 
@@ -23,7 +23,7 @@ class AnnotationError(ValueError):
     """Invalid annotation metadata or incompatible xarray coordinates."""
 
 
-_SCHEMA = json.loads(files(__package__).joinpath("plot-annotations-v1.schema.json").read_text(encoding="utf-8"))
+_SCHEMA = json.loads(files(__package__).joinpath("xmarks-v1.schema.json").read_text(encoding="utf-8"))
 # The date-time format is checked in semantic validation, consistently even
 # when optional jsonschema format dependencies are not installed.
 _VALIDATOR = Draft202012Validator(_SCHEMA)

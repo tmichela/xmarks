@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Scientific plot annotations, version 1",
-  "description": "Backend-independent 2D Cartesian plot annotations, stored as JSON in a plot_annotations xarray variable attribute. This schema validates structure; coordinate resolution, finite numbers, unit handling, geometry validity, and unique ids require semantic validation.",
+  "description": "Backend-independent 2D Cartesian plot annotations, stored as JSON in the xmarks attribute of an xarray variable. This schema validates structure; coordinate resolution, finite numbers, unit handling, geometry validity, and unique ids require semantic validation.",
   "type": "object",
   "properties": {
     "version": {

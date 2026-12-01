@@ -4,7 +4,7 @@
 
 ```python
 import xarray as xr
-from xarray_plot_annotations import (
+from xmarks import (
     AnnotationError, annotate, get_annotations, set_annotations,
     validate_annotations, clear_annotations, schema,
 )
@@ -41,7 +41,7 @@ assert len(builder.document["annotations"]) == 3
 Each individual builder method commits immediately. A chain is not a transaction. Use `extend` or `set_annotations` for atomic multi-annotation updates. Invalid updates leave the existing JSON string unchanged.
 
 ```python
-before = da.attrs["plot_annotations"]
+before = da.attrs["xmarks"]
 try:
     builder.extend([
         {"type": "rule", "coord": "x", "value": 1},
@@ -51,7 +51,7 @@ except AnnotationError as exc:
     print(exc)
 else:
     raise AssertionError("Expected an invalid coordinate error")
-assert da.attrs["plot_annotations"] == before
+assert da.attrs["xmarks"] == before
 ```
 
 ## Structural versus coordinate validation
