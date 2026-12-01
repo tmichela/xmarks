@@ -2,7 +2,7 @@
 
 ## Development environment
 
-From the source root, create a Python 3.10+ environment, then install the test and documentation extras:
+Create a Python 3.11 or later environment, then install the test and documentation extras from the source root.
 
 ```sh
 python -m pip install -e '.[test,docs]'

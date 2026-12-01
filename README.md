@@ -2,22 +2,17 @@
 
 A small standalone Python package for backend-independent scientific plot annotations. Stores versioned JSON in `DataArray.attrs["xmarks"]`, preserving annotations alongside NetCDF/HDF5 data without a plotting-library dependency.
 
-**Status:** The unreleased 0.1.1 development version implements annotation creation, management and validation. Rendering adapters are planned, not implemented. The bundled v1 schema is a project-defined convention, not a CF or NeXus standard.
+**Status:** xmarks implements annotation creation, management and validation. Rendering adapters are planned. The bundled v1 schema follows a project-defined convention.
 
 ## Installation
 
-Python 3.10+; dependencies: xarray, NumPy and jsonschema. From the source directory:
+Use Python 3.11 or later and install xmarks from PyPI.
 
 ```sh
-python -m pip install .
+python -m pip install xmarks
 ```
 
-To build and install a wheel from the same directory, run:
-
-```sh
-python -m pip wheel --no-deps --wheel-dir dist .
-python -m pip install dist/xmarks-0.1.1-py3-none-any.whl
-```
+pip also installs xarray, NumPy and jsonschema.
 
 ## Quick start
 

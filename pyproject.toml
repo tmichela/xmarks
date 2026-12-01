@@ -7,7 +7,7 @@ name = "xmarks"
 version = "0.1.1"
 description = "Backend-independent scientific plot annotations for xarray objects"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Thomas Michelat", email = "thomas.michelat@gmail.com" }]
 license = "MIT"
 license-files = ["LICENSE"]

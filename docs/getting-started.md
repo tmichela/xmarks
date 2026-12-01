@@ -2,13 +2,13 @@
 
 ## Installation
 
-Use Python 3.10 or later. From the extracted source distribution:
+Use Python 3.11 or later and install xmarks from PyPI.
 
 ```sh
-python -m pip install .
+python -m pip install xmarks
 ```
 
-For an editable development installation, use `python -m pip install -e .`. If you have the wheel, install it with `python -m pip install xmarks-0.1.1-py3-none-any.whl`. No public package index publication is assumed.
+For an editable installation from a source checkout, see the [contributor guide](development/contributing.md).
 
 Runtime dependencies are NumPy, xarray and jsonschema (4.18 or later). To write HDF5-backed NetCDF files, install `h5netcdf` and `h5py` separately. No plotting libraries are needed.
 
