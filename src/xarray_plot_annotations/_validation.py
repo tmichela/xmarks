@@ -1,0 +1,275 @@
+"""JSON normalization and structural/semantic validation; no plotting imports."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
+from importlib.resources import files
+import json
+import math
+import re
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
+import xarray as xr
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
+
+ATTR_NAME = "plot_annotations"
+VERSION = 1
+
+
+class AnnotationError(ValueError):
+    """Invalid annotation metadata or incompatible xarray coordinates."""
+
+
+_SCHEMA = json.loads(files(__package__).joinpath("plot-annotations-v1.schema.json").read_text(encoding="utf-8"))
+# The date-time format is checked in semantic validation, consistently even
+# when optional jsonschema format dependencies are not installed.
+_VALIDATOR = Draft202012Validator(_SCHEMA)
+_TIMESTAMP = re.compile(
+    r"(?P<year>[0-9]{4})-(?P<month>[0-9]{2})-(?P<day>[0-9]{2})[Tt]"
+    r"(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2}):(?P<second>[0-9]{2})"
+    r"(?:\.(?P<fraction>[0-9]+))?(?P<zone>[Zz]|[+-][0-9]{2}:[0-9]{2})\Z"
+)
+
+
+def schema() -> dict:
+    """Return an independent copy of the bundled v1 JSON Schema."""
+    return json.loads(json.dumps(_SCHEMA))
+
+
+def target(obj: xr.DataArray | xr.Dataset, variable: str | None = None) -> xr.DataArray:
+    if isinstance(obj, xr.DataArray):
+        if variable is not None:
+            raise AnnotationError("variable is only valid for a Dataset")
+        return obj
+    if isinstance(obj, xr.Dataset):
+        if variable is None or variable not in obj.data_vars:
+            raise AnnotationError("Dataset requires variable=<existing data variable name>")
+        return obj[variable]
+    raise TypeError("expected an xarray.DataArray or xarray.Dataset")
+
+
+def normalize(value: Any) -> Any:
+    """Convert common Python/NumPy scientific scalars and arrays to JSON types."""
+    # Handle temporal scalars before numpy integer and Python date classes.
+    if isinstance(value, np.datetime64):
+        if np.isnat(value):
+            raise AnnotationError("NaT is not a valid annotation value")
+        unit = np.datetime_data(value.dtype)[0]
+        if unit in {"Y", "M", "W", "D", "h", "m"}:
+            # Cast the unit in the formatting operation only; keep UTC explicit.
+            result = np.datetime_as_string(value, unit="s", timezone="UTC")
+        else:
+            result = np.datetime_as_string(value, unit=unit, timezone="UTC")
+        return str(result)
+    if isinstance(value, np.timedelta64):
+        if np.isnat(value):
+            raise AnnotationError("NaT is not a valid annotation value")
+        if np.datetime_data(value.dtype)[0] in {"Y", "M"}:
+            raise AnnotationError("calendar months/years cannot be converted to fixed seconds")
+        return normalize(float(value / np.timedelta64(1, "s")))
+    if isinstance(value, datetime):
+        if value != value:
+            raise AnnotationError("NaT is not a valid annotation value")
+        if value.utcoffset() is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat().replace("+00:00", "Z")
+    if isinstance(value, date):
+        return value.isoformat() + "T00:00:00Z"
+    if isinstance(value, timedelta):
+        return normalize(value.total_seconds())
+    if isinstance(value, np.ndarray):
+        # .tolist() turns some datetime64/timedelta64 arrays into integers.
+        return normalize(value[()]) if value.ndim == 0 else [normalize(v) for v in value]
+    if isinstance(value, Mapping):
+        if any(not isinstance(k, str) for k in value):
+            raise AnnotationError("JSON object keys must be strings")
+        return {str(k): normalize(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [normalize(v) for v in value]
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        result = float(value)
+        if not math.isfinite(result):
+            raise AnnotationError("annotation numbers must be finite")
+        return result
+    raise AnnotationError(f"unsupported annotation value type: {type(value).__name__}")
+
+
+def _timestamp(value: str) -> Fraction:
+    """Exact UTC ordering, including sub-microsecond fractions."""
+    m = _TIMESTAMP.fullmatch(value)
+    if m is None:
+        raise AnnotationError(f"expected RFC 3339 timestamp with timezone, got {value!r}")
+    try:
+        d = datetime(*(int(m[k]) for k in ("year", "month", "day", "hour", "minute", "second")))
+        zone = m["zone"]
+        offset = 0
+        if zone.upper() != "Z":
+            hours, minutes = int(zone[1:3]), int(zone[4:6])
+            if hours > 23 or minutes > 59:
+                raise ValueError("invalid timezone offset")
+            offset = (hours * 60 + minutes) * 60 * (1 if zone[0] == "+" else -1)
+    except ValueError as exc:
+        raise AnnotationError(f"invalid timestamp {value!r}: {exc}") from exc
+    seconds = (d.toordinal() * 86400 + d.hour * 3600 + d.minute * 60 + d.second - offset)
+    frac = m["fraction"] or "0"
+    return Fraction(seconds) + Fraction(int(frac), 10 ** len(frac))
+
+
+def _axis_kind(da: xr.DataArray, coord: str) -> str:
+    if coord == "$value":
+        if coord in da.coords or coord in da.dims:
+            raise AnnotationError("'$value' is reserved and cannot also be a coordinate name")
+        dtype = da.dtype
+    elif coord in da.coords:
+        dtype = da.coords[coord].dtype
+    elif coord in da.dims:
+        return "numeric"
+    else:
+        raise AnnotationError(f"unknown coordinate or dimension {coord!r}")
+    # Inspect metadata only. Never materialize the scientific data.
+    kind = dtype.kind
+    if kind in "iuf":
+        return "numeric"
+    if kind == "M":
+        return "datetime"
+    if kind == "m":
+        return "duration"
+    raise AnnotationError(f"coordinate {coord!r} has unsupported dtype {dtype}; v1 supports numeric, datetime64, timedelta64")
+
+
+def _converted_column(values: list, coord: str, da: xr.DataArray | None, *, ellipse: bool = False) -> list[Fraction]:
+    kind = _axis_kind(da, coord) if da is not None else ("datetime" if isinstance(values[0], str) else "numeric")
+    if ellipse and kind != "numeric":
+        raise AnnotationError("ellipses require two numeric coordinate axes")
+    if kind == "datetime":
+        if not all(isinstance(v, str) for v in values):
+            raise AnnotationError(f"coordinate {coord!r} requires RFC 3339 timestamps")
+        return [_timestamp(v) for v in values]
+    if any(isinstance(v, str) for v in values):
+        raise AnnotationError(f"coordinate {coord!r} requires numbers (seconds for durations)")
+    return [Fraction(v) for v in values]
+
+
+def _orientation(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _on_segment(a, b, p):
+    return all(min(a[i], b[i]) <= p[i] <= max(a[i], b[i]) for i in (0, 1))
+
+
+def _intersects(a, b, c, d):
+    o1, o2, o3, o4 = (_orientation(a, b, c), _orientation(a, b, d), _orientation(c, d, a), _orientation(c, d, b))
+    if o1 == 0 and _on_segment(a, b, c):
+        return True
+    if o2 == 0 and _on_segment(a, b, d):
+        return True
+    if o3 == 0 and _on_segment(c, d, a):
+        return True
+    if o4 == 0 and _on_segment(c, d, b):
+        return True
+    return ((o1 > 0 and o2 < 0) or (o1 < 0 and o2 > 0)) and ((o3 > 0 and o4 < 0) or (o3 < 0 and o4 > 0))
+
+
+def _validate_polygon(points: list[tuple]) -> None:
+    # Accept an explicitly closed ring as well as an implicitly closed ring.
+    if points[0] == points[-1]:
+        points = points[:-1]
+    n = len(points)
+    if n < 3 or len(set(points)) != n:
+        raise AnnotationError("polygon requires at least three distinct vertices, without repeated vertices")
+    for i, b in enumerate(points):
+        a, c = points[i - 1], points[(i + 1) % n]
+        if _orientation(a, b, c) == 0 and sum((a[k] - b[k]) * (c[k] - b[k]) for k in (0, 1)) > 0:
+            raise AnnotationError("polygon edges must not overlap")
+    # Exact pairwise intersection for small annotation polygons. Skip adjacent edges.
+    for i in range(n):
+        a, b = points[i], points[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            c, d = points[j], points[(j + 1) % n]
+            # Cheap bounding-box rejection before computing exact orientations.
+            if any(max(a[k], b[k]) < min(c[k], d[k]) or max(c[k], d[k]) < min(a[k], b[k]) for k in (0, 1)):
+                continue
+            if _intersects(a, b, c, d):
+                raise AnnotationError("polygon must not self-intersect")
+    if sum(_orientation((0, 0), points[i], points[(i + 1) % n]) for i in range(n)) == 0:
+        raise AnnotationError("polygon must have nonzero area")
+
+
+def _validate_geometry(a: dict, da: xr.DataArray | None) -> None:
+    typ = a["type"]
+    if typ in {"rule", "band"}:
+        vals = [a["value"]] if typ == "rule" else a["range"]
+        column = _converted_column(vals, a["coord"], da)
+        if typ == "band" and column[0] >= column[1]:
+            raise AnnotationError("band range must be strictly increasing")
+        return
+    if typ in {"point", "text"}:
+        positions = [a["at"]]
+    elif typ in {"segment", "arrow"}:
+        positions = [a["start"], a["end"]]
+    elif typ == "rectangle":
+        positions = a["bounds"]
+    elif typ == "ellipse":
+        positions = [a["center"]]
+    else:
+        positions = a["vertices"]
+    columns = [_converted_column([p[i] for p in positions], coord, da, ellipse=typ == "ellipse") for i, coord in enumerate(a["coords"])]
+    points = list(zip(*columns))
+    if typ == "rectangle" and any(col[0] >= col[1] for col in columns):
+        raise AnnotationError("rectangle bounds must strictly increase in both coordinates")
+    if typ in {"segment", "arrow"} and points[0] == points[1]:
+        raise AnnotationError(f"{typ} endpoints must be distinct")
+    if typ == "polygon":
+        _validate_polygon(points)
+    if typ == "polyline" and any(a == b for a, b in zip(points, points[1:])):
+        raise AnnotationError("polyline consecutive vertices must be distinct")
+
+
+def validated(document: Mapping, da: xr.DataArray | None = None) -> dict:
+    """Normalize, validate and return a detached JSON-compatible document."""
+    doc = normalize(document)
+    err = best_match(_VALIDATOR.iter_errors(doc))
+    if err is not None:
+        location = "/" + "/".join(map(str, err.absolute_path))
+        raise AnnotationError(f"{location}: {err.message}")
+    ids: set[str] = set()
+    for i, a in enumerate(doc["annotations"]):
+        try:
+            if "id" in a:
+                if a["id"] in ids:
+                    raise AnnotationError(f"duplicate annotation id {a['id']!r}")
+                ids.add(a["id"])
+            _validate_geometry(a, da)
+        except AnnotationError as exc:
+            raise AnnotationError(f"/annotations/{i}: {exc}") from exc
+    return doc
+
+
+def _unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise AnnotationError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def decode(raw: str) -> dict:
+    if not isinstance(raw, str):
+        raise AnnotationError(f"{ATTR_NAME} must be a JSON string")
+    try:
+        return json.loads(raw, object_pairs_hook=_unique_keys)
+    except (ValueError, RecursionError) as exc:
+        raise AnnotationError(f"invalid {ATTR_NAME} JSON: {exc}") from exc

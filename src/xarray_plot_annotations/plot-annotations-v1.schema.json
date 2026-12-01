@@ -1,0 +1,748 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scientific plot annotations, version 1",
+  "description": "Backend-independent 2D Cartesian plot annotations, stored as JSON in a plot_annotations xarray variable attribute. This schema validates structure; coordinate resolution, finite numbers, unit handling, geometry validity, and unique ids require semantic validation.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "annotations": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/rule"
+          },
+          {
+            "$ref": "#/$defs/band"
+          },
+          {
+            "$ref": "#/$defs/point"
+          },
+          {
+            "$ref": "#/$defs/segment"
+          },
+          {
+            "$ref": "#/$defs/arrow"
+          },
+          {
+            "$ref": "#/$defs/rectangle"
+          },
+          {
+            "$ref": "#/$defs/ellipse"
+          },
+          {
+            "$ref": "#/$defs/polygon"
+          },
+          {
+            "$ref": "#/$defs/polyline"
+          },
+          {
+            "$ref": "#/$defs/text"
+          }
+        ]
+      },
+      "minItems": 0,
+      "description": "Annotations in drawing order; later geometry above earlier geometry, with labels above geometry."
+    }
+  },
+  "required": [
+    "version",
+    "annotations"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "coordRef": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exact xarray coordinate or dimension name; $value refers to the owning DataArray values. A dimension without a coordinate denotes its implicit zero-based index. Names are case-sensitive."
+    },
+    "coordPair": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/coordRef"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "description": "Ordered distinct data coordinate references; geometry arrays use this order, independent of graphical x/y orientation."
+    },
+    "scalar": {
+      "description": "Finite JSON number in native physical units (seconds for timedelta64), or an RFC 3339 timestamp with timezone for datetime64. Timestamp conversion and axis type checks are semantic validation.",
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "format": "date-time"
+        }
+      ]
+    },
+    "position": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scalar"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "numericPosition": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$",
+      "description": "Opaque sRGB hex color; opacity is specified separately."
+    },
+    "strokeStyle": {
+      "type": "object",
+      "properties": {
+        "stroke_color": {
+          "$ref": "#/$defs/color"
+        },
+        "stroke_width": {
+          "type": "number",
+          "description": "Stroke width in CSS pixels.",
+          "minimum": 0,
+          "default": 1.5
+        },
+        "stroke_dash": {
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "dashdot"
+          ],
+          "default": "solid"
+        },
+        "stroke_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "areaStyle": {
+      "type": "object",
+      "properties": {
+        "stroke_color": {
+          "$ref": "#/$defs/color"
+        },
+        "stroke_width": {
+          "type": "number",
+          "description": "Stroke width in CSS pixels.",
+          "minimum": 0,
+          "default": 1.5
+        },
+        "stroke_dash": {
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "dashdot"
+          ],
+          "default": "solid"
+        },
+        "stroke_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "fill_color": {
+          "$ref": "#/$defs/color"
+        },
+        "fill_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Default: 0.15 for bands, 1 for points, 0 for other regions."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "pointStyle": {
+      "type": "object",
+      "properties": {
+        "stroke_color": {
+          "$ref": "#/$defs/color"
+        },
+        "stroke_width": {
+          "type": "number",
+          "description": "Stroke width in CSS pixels.",
+          "minimum": 0,
+          "default": 1.5
+        },
+        "stroke_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "fill_color": {
+          "$ref": "#/$defs/color"
+        },
+        "fill_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Default: 0.15 for bands, 1 for points, 0 for other regions."
+        },
+        "marker": {
+          "enum": [
+            "circle",
+            "square",
+            "triangle",
+            "diamond",
+            "cross"
+          ],
+          "default": "circle"
+        },
+        "size": {
+          "type": "number",
+          "description": "Nominal marker diameter or side length in CSS pixels.",
+          "exclusiveMinimum": 0,
+          "default": 8
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "arrowStyle": {
+      "type": "object",
+      "properties": {
+        "stroke_color": {
+          "$ref": "#/$defs/color"
+        },
+        "stroke_width": {
+          "type": "number",
+          "description": "Stroke width in CSS pixels.",
+          "minimum": 0,
+          "default": 1.5
+        },
+        "stroke_dash": {
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "dashdot"
+          ],
+          "default": "solid"
+        },
+        "stroke_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "head_size": {
+          "type": "number",
+          "description": "Nominal arrowhead size in CSS pixels.",
+          "exclusiveMinimum": 0,
+          "default": 10
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "labelStyle": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "font_size": {
+          "type": "number",
+          "description": "Font size in CSS pixels.",
+          "exclusiveMinimum": 0,
+          "default": 12
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Offset in CSS pixels relative to the default anchor, positive right/up; overrides renderer default offset."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "rule": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "rule"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coord": {
+          "$ref": "#/$defs/coordRef"
+        },
+        "value": {
+          "$ref": "#/$defs/scalar"
+        },
+        "style": {
+          "$ref": "#/$defs/strokeStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coord",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "Line at a data coordinate, spanning the visible frame along the other axis.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "band": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "band"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coord": {
+          "$ref": "#/$defs/coordRef"
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scalar"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Lower and upper coordinate values, strictly increasing."
+        },
+        "style": {
+          "$ref": "#/$defs/areaStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coord",
+        "range"
+      ],
+      "additionalProperties": false,
+      "description": "Shaded interval spanning the visible frame along the other axis.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "point"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coords": {
+          "$ref": "#/$defs/coordPair"
+        },
+        "at": {
+          "$ref": "#/$defs/position"
+        },
+        "style": {
+          "$ref": "#/$defs/pointStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coords",
+        "at"
+      ],
+      "additionalProperties": false,
+      "description": "Marker at a data position; marker size is in screen pixels.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "segment": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "segment"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coords": {
+          "$ref": "#/$defs/coordPair"
+        },
+        "start": {
+          "$ref": "#/$defs/position"
+        },
+        "end": {
+          "$ref": "#/$defs/position"
+        },
+        "style": {
+          "$ref": "#/$defs/strokeStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coords",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "description": "Finite line segment between two data positions.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "arrow": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "arrow"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coords": {
+          "$ref": "#/$defs/coordPair"
+        },
+        "start": {
+          "$ref": "#/$defs/position"
+        },
+        "end": {
+          "$ref": "#/$defs/position"
+        },
+        "style": {
+          "$ref": "#/$defs/arrowStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coords",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "description": "Directed segment, arrowhead at end.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "rectangle": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "rectangle"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coords": {
+          "$ref": "#/$defs/coordPair"
+        },
+        "bounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Lower and upper corners in stored coordinate order; both coordinates strictly increase."
+        },
+        "style": {
+          "$ref": "#/$defs/areaStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coords",
+        "bounds"
+      ],
+      "additionalProperties": false,
+      "description": "Axis-aligned rectangular region.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "ellipse": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "ellipse"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coords": {
+          "$ref": "#/$defs/coordPair"
+        },
+        "center": {
+          "$ref": "#/$defs/numericPosition"
+        },
+        "radii": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Positive semiaxis lengths in respective coordinate units, before rotation."
+        },
+        "angle_deg": {
+          "type": "number",
+          "description": "Counterclockwise rotation in the stored numeric coordinate plane, before display transforms.",
+          "default": 0
+        },
+        "style": {
+          "$ref": "#/$defs/areaStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coords",
+        "center",
+        "radii"
+      ],
+      "additionalProperties": false,
+      "description": "Ellipse in numeric data coordinates; circle is equal radii. Render as data-space path if needed.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "polygon": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "polygon"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coords": {
+          "$ref": "#/$defs/coordPair"
+        },
+        "vertices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position"
+          },
+          "minItems": 3
+        },
+        "style": {
+          "$ref": "#/$defs/areaStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coords",
+        "vertices"
+      ],
+      "additionalProperties": false,
+      "description": "Simple polygon with no holes; automatically closes last vertex to first. No self intersections.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "polyline": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "polyline"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coords": {
+          "$ref": "#/$defs/coordPair"
+        },
+        "vertices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position"
+          },
+          "minItems": 2
+        },
+        "style": {
+          "$ref": "#/$defs/strokeStyle"
+        }
+      },
+      "required": [
+        "type",
+        "coords",
+        "vertices"
+      ],
+      "additionalProperties": false,
+      "description": "Open path through ordered vertices.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    },
+    "text": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional identifier; must be unique within the annotation document."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text attached to the geometry; never interpreted as HTML."
+        },
+        "label_style": {
+          "$ref": "#/$defs/labelStyle"
+        },
+        "coords": {
+          "$ref": "#/$defs/coordPair"
+        },
+        "at": {
+          "$ref": "#/$defs/position"
+        }
+      },
+      "required": [
+        "type",
+        "coords",
+        "at",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "Standalone text anchored at a data position.",
+      "dependentRequired": {
+        "label_style": [
+          "label"
+        ]
+      }
+    }
+  }
+}

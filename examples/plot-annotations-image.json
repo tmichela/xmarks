@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "annotations": [
+    {
+      "type": "point",
+      "coords": [
+        "x",
+        "y"
+      ],
+      "at": [
+        128,
+        128
+      ],
+      "label": "Beam center",
+      "style": {
+        "marker": "cross",
+        "size": 12
+      }
+    },
+    {
+      "type": "ellipse",
+      "coords": [
+        "x",
+        "y"
+      ],
+      "center": [
+        128,
+        128
+      ],
+      "radii": [
+        45,
+        28
+      ],
+      "angle_deg": 30,
+      "label": "Beam footprint"
+    },
+    {
+      "type": "rectangle",
+      "coords": [
+        "x",
+        "y"
+      ],
+      "bounds": [
+        [
+          170,
+          45
+        ],
+        [
+          225,
+          85
+        ]
+      ],
+      "label": "Background ROI"
+    },
+    {
+      "type": "segment",
+      "coords": [
+        "x",
+        "y"
+      ],
+      "start": [
+        20,
+        25
+      ],
+      "end": [
+        70,
+        55
+      ],
+      "label": "Reference line"
+    },
+    {
+      "type": "arrow",
+      "coords": [
+        "x",
+        "y"
+      ],
+      "start": [
+        30,
+        150
+      ],
+      "end": [
+        75,
+        140
+      ],
+      "label": "Displacement"
+    },
+    {
+      "type": "polygon",
+      "coords": [
+        "x",
+        "y"
+      ],
+      "vertices": [
+        [
+          20,
+          20
+        ],
+        [
+          60,
+          20
+        ],
+        [
+          55,
+          60
+        ],
+        [
+          15,
+          45
+        ]
+      ],
+      "style": {
+        "fill_opacity": 0.12
+      }
+    },
+    {
+      "type": "polyline",
+      "coords": [
+        "x",
+        "y"
+      ],
+      "vertices": [
+        [
+          20,
+          80
+        ],
+        [
+          40,
+          100
+        ],
+        [
+          70,
+          90
+        ]
+      ]
+    },
+    {
+      "type": "text",
+      "coords": [
+        "x",
+        "y"
+      ],
+      "at": [
+        20,
+        240
+      ],
+      "label": "Detector A",
+      "label_style": {
+        "font_size": 14,
+        "offset": [
+          0,
+          0
+        ]
+      }
+    }
+  ]
+}

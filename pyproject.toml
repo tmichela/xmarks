@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xarray-plot-annotations"
+version = "0.1.0"
+description = "Backend-independent scientific plot annotations for xarray objects"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["xarray", "numpy", "jsonschema>=4.18"]
+
+[project.optional-dependencies]
+test = ["pytest>=7", "scipy", "h5netcdf", "h5py"]
+docs = ["mkdocs>=1.6,<2"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+xarray_plot_annotations = ["*.json", "py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

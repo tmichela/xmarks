@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "annotations": [
+    {
+      "type": "rule",
+      "coord": "energy",
+      "value": 9.5,
+      "label": "Absorption edge",
+      "style": {
+        "stroke_color": "#D55E00",
+        "stroke_dash": "dashed"
+      }
+    },
+    {
+      "type": "band",
+      "coord": "energy",
+      "range": [
+        10.5,
+        11.5
+      ],
+      "label": "Integration region",
+      "style": {
+        "fill_color": "#0072B2",
+        "fill_opacity": 0.15
+      }
+    },
+    {
+      "type": "rule",
+      "coord": "$value",
+      "value": 0.8,
+      "label": "Saturation threshold"
+    }
+  ]
+}

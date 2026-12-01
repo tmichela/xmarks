@@ -1,0 +1,30 @@
+site_name: xarray-plot-annotations
+site_description: Backend-independent plot annotations for xarray objects
+site_dir: site
+theme:
+  name: mkdocs
+  navigation_depth: 3
+strict: true
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Tutorials:
+      - Spectra and time series: tutorials/spectra.md
+      - Images and regions of interest: tutorials/images.md
+      - Datasets and persistence: tutorials/persistence.md
+      - Editing and validating: tutorials/editing.md
+  - Reference:
+      - Python API: reference/api.md
+      - Annotation schema: reference/schema.md
+      - Coordinate semantics: reference/coordinates.md
+      - Styles and labels: reference/styles.md
+      - Rendering contract: reference/rendering.md
+  - Development:
+      - Contributing and testing: development/contributing.md
+      - Roadmap: development/roadmap.md
+      - Limitations and FAQ: faq.md
+markdown_extensions:
+  - fenced_code
+  - tables
+  - toc:
+      permalink: true
