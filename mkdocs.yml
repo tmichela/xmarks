@@ -1,4 +1,5 @@
 site_name: xmarks
+site_url: https://tmichela.github.io/xmarks/
 site_description: Backend-independent plot annotations for xarray objects
 site_dir: site
 theme:
