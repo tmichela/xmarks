@@ -121,6 +121,20 @@ def annotation_hook(
     from holoviews import RGB, Curve, Image, NdOverlay, Scatter
     from holoviews.operation.resample import ResampleOperation2D
 
+    def source_dims(element):
+        # A rasterized curve retains the plotted dimensions on its image axes.
+        # Its value dimensions describe aggregate values or output colors.
+        raster = isinstance(element, RGB) or (
+            isinstance(element, Image)
+            and any(isinstance(op, ResampleOperation2D) for op in element.pipeline.operations)
+        )
+        if raster:
+            return element.kdims
+        if isinstance(element, (Curve, Scatter)):
+            # Additional value dimensions supply hover and other metadata.
+            return element.vdims[:1]
+        return element.vdims
+
     def render_frame(plot, element, previous):
         backend = plot.renderer.backend
         renderer = None
@@ -142,19 +156,7 @@ def annotation_hook(
         else:
             raise AnnotationError(f"HoloViews backend {backend!r} does not support xmarks hooks")
 
-        # A rasterized curve retains the plotted dimensions on its image axes.
-        # Its value dimensions describe aggregate values or output colors.
-        raster = isinstance(element, RGB) or (
-            isinstance(element, Image)
-            and any(isinstance(op, ResampleOperation2D) for op in element.pipeline.operations)
-        )
-        if raster:
-            frame_dims = element.kdims
-        elif isinstance(element, (Curve, Scatter)):
-            # Additional value dimensions supply hover and other metadata.
-            frame_dims = element.vdims[:1]
-        else:
-            frame_dims = element.vdims
+        frame_dims = source_dims(element)
         source = _linked_source(element, variable, frame_dims) if source_for_frame is None else None
         if source is None:
             owner = obj if source_for_frame is None else source_for_frame(plot, element)
