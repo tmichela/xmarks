@@ -59,9 +59,9 @@ assert not layer.skipped
 fig.savefig("annotated-spectrum.svg")
 ```
 
-![Gallery of all ten annotation primitives rendered over a detector image](docs/assets/annotation-gallery.svg)
+![Gallery of all ten annotation primitives rendered over a detector image](https://tmichela.github.io/xmarks/assets/annotation-gallery.svg)
 
-See the [rendering tutorial](docs/tutorials/rendering.md) for Bokeh and HoloViews examples and the gallery generator.
+See the [rendering tutorial](https://tmichela.github.io/xmarks/tutorials/rendering/) for Bokeh and HoloViews examples and the gallery generator.
 
 ### Images and Datasets
 
@@ -95,7 +95,7 @@ All metadata is stored as a normal JSON string attribute. No custom file I/O or 
 
 ## Documentation
 
-Start with the [documentation home](docs/index.md) or [getting started](docs/getting-started.md). The documentation includes tutorials for [spectra and time series](docs/tutorials/spectra.md), [images and ROIs](docs/tutorials/images.md), [persistence](docs/tutorials/persistence.md) and [editing](docs/tutorials/editing.md), a complete [API reference](docs/reference/api.md), [JSON schema](docs/reference/schema.md), [coordinate semantics](docs/reference/coordinates.md), [styles and labels](docs/reference/styles.md), [rendering adapters](docs/reference/rendering.md) and [FAQ](docs/faq.md).
+Start with the [documentation home](https://tmichela.github.io/xmarks/) or [getting started](https://tmichela.github.io/xmarks/getting-started/). The documentation includes tutorials for [spectra and time series](https://tmichela.github.io/xmarks/tutorials/spectra/), [images and ROIs](https://tmichela.github.io/xmarks/tutorials/images/), [persistence](https://tmichela.github.io/xmarks/tutorials/persistence/) and [editing](https://tmichela.github.io/xmarks/tutorials/editing/), a complete [API reference](https://tmichela.github.io/xmarks/reference/api/), [JSON schema](https://tmichela.github.io/xmarks/reference/schema/), [coordinate semantics](https://tmichela.github.io/xmarks/reference/coordinates/), [styles and labels](https://tmichela.github.io/xmarks/reference/styles/), [rendering adapters](https://tmichela.github.io/xmarks/reference/rendering/) and [FAQ](https://tmichela.github.io/xmarks/faq/).
 
 To serve or build the MkDocs site locally:
 
@@ -106,7 +106,7 @@ mkdocs serve
 mkdocs build --strict
 ```
 
-The [machine-readable schema](src/xmarks/xmarks-v1.schema.json) is also installed with the library and available from `schema()`.
+The [machine-readable schema](https://tmichela.github.io/xmarks/assets/xmarks-v1.schema.json) is also installed with the library and available from `schema()`.
 
 ## Development
 
@@ -116,4 +116,4 @@ python -m pytest
 mkdocs build --strict
 ```
 
-The suite covers annotation metadata, NetCDF round trips, renderer behavior and documentation consistency. Tests for optional NetCDF engines skip if the engine is unavailable. See the [developer guide](docs/development/contributing.md).
+The suite covers annotation metadata, NetCDF round trips, renderer behavior and documentation consistency. Tests for optional NetCDF engines skip if the engine is unavailable. See the [developer guide](https://tmichela.github.io/xmarks/development/contributing/).

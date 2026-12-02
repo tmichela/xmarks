@@ -57,6 +57,6 @@ mkdocs.yml                            navigation and build configuration
 
 Run `uv build --no-sources` to build the source distribution and wheel in `dist/`. The source distribution includes the docs, examples and tests. The wheel installs the library and its schema.
 
-For the first PyPI release, register a pending Trusted Publisher for `xmarks` with the GitHub repository owner and name, workflow filename `publish.yml`, and environment `pypi`. Create the matching `pypi` environment in GitHub. See the [PyPI setup guide](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).
+For the first PyPI release, register a pending Trusted Publisher for project `xmarks` with GitHub owner `tmichela`, repository `xmarks`, workflow filename `publish.yml`, and environment `pypi`. Create the matching `pypi` environment in GitHub. See the [PyPI setup guide](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).
 
-Publish a GitHub Release for the commit containing the intended version in `pyproject.toml`. The workflow builds both distributions, checks the schema in the installed wheel, and uploads the artifacts to PyPI with `uv publish`.
+To release, publish a GitHub Release with a new version tag on the commit you want to ship. For example, either `0.2.0` or `v0.2.0` produces package version `0.2.0`. Builds from commits after a version tag receive a development version. The release workflow builds the source distribution and wheel, checks the installed wheel's version and schema, then uploads both distributions to PyPI.
