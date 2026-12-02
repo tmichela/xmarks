@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=80", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "xmarks"
-version = "0.1.1"
+dynamic = ["version"]
 description = "Backend-independent scientific plot annotations for xarray objects"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,6 +14,7 @@ license-files = ["LICENSE"]
 dependencies = ["xarray", "numpy", "jsonschema>=4.18"]
 
 [project.urls]
+Documentation = "https://tmichela.github.io/xmarks/"
 Repository = "https://github.com/tmichela/xmarks"
 
 [project.optional-dependencies]
@@ -28,6 +29,11 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 xmarks = ["*.json", "py.typed", "dist/xmarks.js"]
+
+[tool.setuptools_scm]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

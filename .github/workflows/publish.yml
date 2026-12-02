@@ -14,13 +14,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           python-version: "3.13"
       - run: uv build --no-sources
-      - name: Check packaged schema
-        run: uv run --isolated --no-project --with dist/*.whl python -c "from xmarks import schema; schema()"
+      - name: Check wheel version and schema
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          uv run --isolated --no-project --with dist/*.whl --with packaging python - <<'PY'
+          import os
+          from importlib.metadata import version
+          from packaging.version import Version
+          from xmarks import schema
+
+          expected = str(Version(os.environ["RELEASE_TAG"]))
+          actual = version("xmarks")
+          if actual != expected:
+              raise SystemExit(f"Release tag specifies {expected}, but the wheel contains {actual}")
+          schema()
+          PY
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: distributions
