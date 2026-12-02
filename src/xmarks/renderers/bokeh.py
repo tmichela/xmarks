@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+from datetime import date, timedelta
+
 import numpy as np
 from bokeh.models import (
     Arrow,
@@ -15,16 +18,17 @@ from bokeh.models import (
     Label,
     Line,
     LogScale,
+    MultiPolygons,
     Node,
     OpenHead,
     PlainText,
     Plot,
-    PolyAnnotation,
     Renderer,
     Scatter,
     Segment,
     Span,
 )
+from bokeh.util.serialization import convert_datetime_type
 
 from .. import AnnotationError
 from ..api import XarrayObject
@@ -48,15 +52,57 @@ class CanvasScatter(Scatter):
     __view_module__ = "xmarks"
 
 
-def _encode(plot: Plot, axis: int, value: _common.Scalar, kind: str) -> float:
-    scale, range_ = (plot.x_scale, plot.x_range) if axis == 0 else (plot.y_scale, plot.y_range)
+def _scalar_time_axis(plot: Plot, axis: int, range_name: str, kind: str) -> bool:
+    """Check the wire encoding of direct coordinate fields on the selected range."""
+    coord = ("x", "y")[axis]
+    if kind == "datetime":
+        array_kind, scalar_types = "M", (np.datetime64, date)
+    else:
+        array_kind, scalar_types = "m", (np.timedelta64, timedelta)
+    has_scalar_sequence = False
+    for renderer in plot.renderers:
+        if not isinstance(renderer, GlyphRenderer) or getattr(renderer, f"{coord}_range_name") != range_name:
+            continue
+        spec = getattr(renderer.glyph, coord, None)
+        field = getattr(spec, "field", spec)
+        if not isinstance(field, str) or not isinstance(renderer.data_source, ColumnDataSource):
+            continue
+        column = renderer.data_source.data.get(field)
+        dtype_kind = getattr(getattr(column, "dtype", None), "kind", None)
+        if dtype_kind == array_kind:
+            # Use native ndarray precision on ranges with mixed encodings.
+            return False
+        if isinstance(column, (list, tuple)) or (isinstance(column, np.ndarray) and dtype_kind == "O"):
+            # Bokeh also converts object arrays starting with a Python date to datetime64[us].
+            if kind == "datetime" and dtype_kind == "O" and len(column) and isinstance(column[0], date):
+                return False
+            sample = next((v for v in column if v is not None), None)
+            if isinstance(sample, scalar_types):
+                has_scalar_sequence = True
+    return has_scalar_sequence
+
+
+def _encode(plot: Plot, axis: int, range_name: str, value: _common.BackendScalar, kind: str) -> float:
+    if range_name == "default":
+        scale, range_ = (plot.x_scale, plot.x_range) if axis == 0 else (plot.y_scale, plot.y_range)
+    elif axis == 0:
+        scale = plot.extra_x_scales.get(range_name, plot.x_scale)
+        range_ = plot.extra_x_ranges.get(range_name, plot.x_range)
+    else:
+        scale = plot.extra_y_scales.get(range_name, plot.y_scale)
+        range_ = plot.extra_y_ranges.get(range_name, plot.y_range)
     if isinstance(scale, CategoricalScale) or isinstance(range_, FactorRange):
         raise AnnotationError("Bokeh categorical axes are unsupported")
     if kind == "datetime":
-        # Bokeh serializes datetime arrays at microsecond resolution in epoch milliseconds.
-        value = value.astype("datetime64[us]").astype(np.int64) / 1000
+        if _scalar_time_axis(plot, axis, range_name, kind):
+            value = convert_datetime_type(value)
+        else:
+            value = value.astype("datetime64[us]").astype(np.int64) / 1000
     elif kind == "duration":
-        value *= 1000  # Bokeh's native duration unit is milliseconds.
+        microseconds = value * 1_000_000
+        if microseconds.denominator != 1 and not _scalar_time_axis(plot, axis, range_name, kind):
+            microseconds = math.floor(microseconds)
+        value = microseconds / 1000
     if isinstance(scale, LogScale) and value <= 0:
         raise AnnotationError("Bokeh log axes require positive coordinates")
     return float(value)
@@ -87,7 +133,10 @@ def _geometry(item: _common.ResolvedAnnotation) -> Renderer:
 
     xs, ys = zip(*item.points, strict=True)
     if item.kind in {"ellipse", "polygon"}:
-        return PolyAnnotation(xs=xs, ys=ys, **line, **fill)
+        # This glyph honors named scales and paints inline on Canvas and SVG.
+        # Each column holds one row containing one polygon with one exterior ring.
+        glyph = MultiPolygons(xs="xs", ys="ys", **line, **fill)
+        return _glyph(glyph, xs=[[[xs]]], ys=[[[ys]]])
     if item.kind == "polyline":
         return _glyph(CanvasLine(x="x", y="y", **line), x=xs, y=ys)
     if item.kind == "point":
@@ -114,13 +163,16 @@ def _label(label: _common.ResolvedLabel) -> Label:
     )
 
 
-def _build(resolved: tuple[_common.ResolvedAnnotation, ...]) -> tuple[Renderer, ...]:
+def _build(resolved: tuple[_common.ResolvedAnnotation, ...], range_names: tuple[str, str]) -> tuple[Span, ...]:
     if not resolved:
         return ()
     geometry = [_geometry(item) for item in resolved if item.kind != "text"]
     labels = [_label(item.label) for item in resolved if item.label is not None]
+    children = [*geometry, *labels]
+    for child in children:
+        child.x_range_name, child.y_range_name = range_names
     # Span is excluded from Bokeh's autorange pass. Its children paint in order.
-    return (Span(name=_LAYER_NAME, location=None, level="annotation", renderers=[*geometry, *labels]),)
+    return (Span(name=_LAYER_NAME, location=None, level="annotation", renderers=children),)
 
 
 def _replace(plot: Plot, old: tuple[Renderer, ...], new: tuple[Renderer, ...]) -> None:
@@ -135,9 +187,11 @@ def _replace(plot: Plot, old: tuple[Renderer, ...], new: tuple[Renderer, ...]) -
     plot.renderers = renderers
 
 
-def _set_visible(owned: tuple[Renderer, ...], visible: bool) -> None:
-    for renderer in owned:
-        renderer.visible = visible
+def _set_visible(owned: tuple[Span, ...], visible: bool) -> None:
+    # BokehJS must visit the children on first paint for the document to reach idle.
+    for owner in owned:
+        for child in owner.renderers:
+            child.visible = visible
 
 
 def render_annotations(
@@ -152,14 +206,16 @@ def _render_annotations(
     plot: Plot, obj: XarrayObject, *, variable: str | None = None,
     x: str | AxisBinding | None = None, y: str | AxisBinding | None = None,
     inferred_axes: tuple[str | None, str | None] = (None, None),
+    range_names: tuple[str, str] = ("default", "default"),
 ) -> AnnotationLayer:
     if not isinstance(plot, Plot) or isinstance(plot, GMapPlot):
         raise AnnotationError("Bokeh rendering requires a Cartesian plot")
 
-    def encode(axis: int, value: _common.Scalar, kind: str, _dtype: np.dtype) -> float:
-        return _encode(plot, axis, value, kind)
+    def encode(axis: int, value: _common.BackendScalar, kind: str, _dtype: np.dtype) -> float:
+        return _encode(plot, axis, range_names[axis], value, kind)
 
     return _common.create_layer(
         obj, variable=variable, x=x, y=y, inferred_axes=inferred_axes, encode=encode,
-        build=_build, replace=lambda old, new: _replace(plot, old, new), set_visible=_set_visible,
+        build=lambda resolved: _build(resolved, range_names),
+        replace=lambda old, new: _replace(plot, old, new), set_visible=_set_visible,
     )

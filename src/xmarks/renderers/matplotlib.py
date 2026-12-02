@@ -57,7 +57,7 @@ class _AnnotationArtist(Artist):
 def _encode(
     axes: Axes,
     axis: int,
-    value: int | float | np.datetime64,
+    value: _common.BackendScalar,
     kind: str,
     dtype: np.dtype,
 ) -> float:
@@ -100,7 +100,7 @@ def _geometry(axes: Axes, item: _common.ResolvedAnnotation) -> Artist:
     style = item.style
     stroke = to_rgba(style["stroke_color"], style["stroke_opacity"])
     linewidth = style["stroke_width"] * _PX_TO_PT
-    linestyle = style["stroke_dash"]
+    linestyle = style["stroke_dash"] if linewidth else "none"
     transform = axes.transData
     points = item.points
 
@@ -133,7 +133,7 @@ def _geometry(axes: Axes, item: _common.ResolvedAnnotation) -> Artist:
             shrinkA=0,
             shrinkB=0,
             edgecolor=stroke,
-            facecolor=stroke,
+            facecolor=stroke if linewidth else "none",
             linewidth=linewidth,
             linestyle=linestyle,
         )
@@ -261,7 +261,7 @@ def _render_annotations(
         raise AnnotationError("Matplotlib rendering requires a Cartesian Axes")
 
     def encode(
-        axis: int, value: int | float | np.datetime64, kind: str, dtype: np.dtype
+        axis: int, value: _common.BackendScalar, kind: str, dtype: np.dtype
     ) -> float:
         return _encode(plot, axis, value, kind, dtype)
 

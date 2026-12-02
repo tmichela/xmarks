@@ -60,11 +60,12 @@ fig.savefig("annotated-spectrum.svg")
 
 ## HoloViews and hvPlot
 
-Install hvPlot alongside the HoloViews extra. Attach the hook to the final HoloViews object and display that object in a notebook or a Panel pane.
+Install hvPlot alongside the HoloViews extra. In a fresh notebook, import the xmarks Bokeh adapter before hvPlot so the notebook loads the custom glyphs. Attach the hook to the final HoloViews object and display that object in a notebook or a Panel pane.
 
 ```python
 # Requires holoviews and hvplot
 import holoviews as hv
+import xmarks.renderers.bokeh
 import hvplot.xarray  # registers the xarray .hvplot accessor
 from xmarks.renderers.holoviews import annotation_hook
 
@@ -78,6 +79,7 @@ Display `view` in a notebook or call `hv.render()` in a script to obtain the Bok
 ```python
 # Requires holoviews and hvplot and datashader
 import holoviews as hv
+import xmarks.renderers.bokeh
 import hvplot.xarray
 from xmarks.renderers.holoviews import annotation_hook
 

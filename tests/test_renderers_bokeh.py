@@ -1,4 +1,5 @@
 import os
+from contextlib import ExitStack
 
 import numpy as np
 import pytest
@@ -6,6 +7,8 @@ import xarray as xr
 
 pytest.importorskip("bokeh")
 
+from bokeh.core.property.vectorization import field
+from bokeh.core.serialization import Serializer
 from bokeh.embed import file_html
 from bokeh.layouts import column
 from bokeh.models import (
@@ -14,14 +17,16 @@ from bokeh.models import (
     DataRange1d,
     GlyphRenderer,
     Label,
+    MultiPolygons,
     Node,
     PlainText,
-    PolyAnnotation,
+    Range1d,
     Segment,
     Span,
 )
 from bokeh.plotting import figure
 from bokeh.resources import INLINE
+from bokeh.util.serialization import convert_datetime_array
 
 from xmarks import ATTR_NAME, AnnotationError, annotate
 from xmarks.renderers import AxisBinding
@@ -70,7 +75,7 @@ def test_model_mapping_and_layer_lifecycle():
     children = owner.renderers
     assert [type(child) for child in children] == [
         Span, BoxAnnotation, Arrow, GlyphRenderer, GlyphRenderer, BoxAnnotation,
-        PolyAnnotation, PolyAnnotation, GlyphRenderer, Label, Label, Label,
+        GlyphRenderer, GlyphRenderer, GlyphRenderer, Label, Label, Label,
     ]
     assert children[0].dimension == "width"
     assert children[1].line_color is None
@@ -80,7 +85,9 @@ def test_model_mapping_and_layer_lifecycle():
     assert children[4].glyph.size == 18
     assert isinstance(children[5].bottom, Node)
     assert (children[5].bottom.target, children[5].bottom.symbol) == ("frame", "bottom")
-    assert len(children[6].xs) == 128
+    for shape, vertices in zip(children[6:8], [128, 3], strict=True):
+        assert isinstance(shape.glyph, MultiPolygons)
+        assert len(shape.data_source.data["xs"][0][0][0]) == vertices
     assert children[8].glyph.__qualified_model__ == "xmarks.CanvasLine"
     assert (children[9].x.target, children[9].x.symbol) == ("frame", "right")
     assert (children[10].y.target, children[10].y.symbol) == ("frame", "top")
@@ -92,10 +99,12 @@ def test_model_mapping_and_layer_lifecycle():
     other = render_annotations(plot, obj)
     unrelated = plot.renderers[-1]
     layer.set_visible(False)
-    assert not owner.visible and unrelated.visible
+    assert not any(child.visible for child in owner.renderers)
+    assert all(child.visible for child in unrelated.renderers)
     layer.update(obj)
     replacement = plot.renderers[1]
-    assert replacement is not owner and not replacement.visible
+    assert replacement is not owner
+    assert not any(child.visible for child in replacement.renderers)
     assert plot.renderers == [science, replacement, unrelated]
     assert owner not in plot.references()
 
@@ -104,7 +113,7 @@ def test_model_mapping_and_layer_lifecycle():
         layer.update(obj)
     assert plot.renderers == [science, replacement, unrelated]
     layer.set_visible(True)
-    assert replacement.visible
+    assert all(child.visible for child in replacement.renderers)
     layer.remove()
     layer.remove()
     assert plot.renderers == [science, unrelated]
@@ -149,6 +158,70 @@ def test_native_temporal_coordinates():
     assert converted.renderers[0].renderers[0].data_source.data["y"] == (1500.0,)
 
 
+@pytest.mark.parametrize("bounds, midpoint_us", [
+    ((14e-6, 16e-6), 15),
+    ((-16e-6, -14e-6), -15),
+    # The exact center is just below 15 µs even though it rounds to that float.
+    ((-1e-22, 30e-6), 14),
+])
+def test_native_duration_band_label_matches_rule(bounds, midpoint_us):
+    delays = np.array([14, 15, 16], dtype="timedelta64[us]")
+    obj = xr.DataArray([1, 2, 3], dims="delay", coords={"delay": delays})
+    annotate(obj).band("delay", bounds, label="center").rule("delay", np.timedelta64(midpoint_us, "us"))
+    plot = figure()
+    plot.line(delays, obj.values)
+    layer = render_annotations(plot, obj)
+    assert layer.skipped == ()
+    _, rule, label = plot.renderers[-1].renderers
+    assert label.x == rule.location == midpoint_us / 1000
+
+
+def test_native_duration_rules_align_with_plotted_array():
+    delays = np.array([-249000, -2, 2, 249000], dtype="timedelta64[ns]")
+    obj = xr.DataArray(np.arange(len(delays)), dims="delay", coords={"delay": delays})
+    for delay in delays:
+        annotate(obj).rule("delay", delay)
+
+    plot = figure()
+    line = plot.line(delays, obj.values)
+    render_annotations(plot, obj)
+    expected = convert_datetime_array(line.data_source.data["x"])
+    assert [rule.location for rule in plot.renderers[-1].renderers] == list(expected)
+
+    converted = figure()
+    render_annotations(converted, obj, x=AxisBinding("delay", lambda seconds: seconds * 1e9))
+    assert [rule.location for rule in converted.renderers[0].renderers] == pytest.approx(delays.astype(int))
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+@pytest.mark.parametrize("dtype", ["datetime64[ns]", "timedelta64[ns]"])
+def test_native_temporal_band_tracks_scalar_sequence_and_array(axis, dtype):
+    times = np.array([-2, 2, 5], dtype=dtype)
+    obj = xr.DataArray([1., 2., 3.], dims="t", coords={"t": times})
+    for time in times:
+        annotate(obj).rule("t", time)
+    annotate(obj).band("t", times[1:], id="window")
+
+    plot = figure()
+    coords = {axis: field("time"), "y" if axis == "x" else "x": "signal"}
+    getattr(plot, f"extra_{axis}_ranges")["other"] = Range1d(-1, 1)
+    plot.line(**coords, source={"time": times, "signal": obj.values}, **{f"{axis}_range_name": "other"})
+    line = plot.line(**coords, source={"time": list(times), "signal": obj.values})
+    layer = render_annotations(plot, obj, **{axis: "t"})
+    assert layer.skipped == ()
+    *rules, band = plot.renderers[-1].renderers
+    expected = Serializer().encode(line.data_source.data["time"])
+    assert [rule.location for rule in rules] == expected
+    bounds = (band.left, band.right) if axis == "x" else (band.bottom, band.top)
+    assert bounds == tuple(expected[1:])
+
+    line.data_source.data["time"] = times
+    layer.update(obj)
+    assert [rule.location for rule in plot.renderers[-1].renderers] == list(convert_datetime_array(times))
+    assert [skip.id for skip in layer.skipped] == ["window"]
+    assert "collapse" in layer.skipped[0].reason
+
+
 @pytest.fixture(scope="module")
 def chromium():
     required = os.environ.get("XMARKS_REQUIRE_BROWSER") == "1"
@@ -163,17 +236,21 @@ def chromium():
     except ImportError as exc:
         unavailable(f"Playwright unavailable: {exc}")
 
-    executable = os.environ.get("XMARKS_CHROMIUM_PATH")
-    try:
-        with sync_playwright() as playwright:
+    with ExitStack() as stack:
+        try:
+            playwright = stack.enter_context(sync_playwright())
+        except Exception as exc:
+            unavailable(f"Playwright driver unavailable: {exc}")
+
+        try:
             browser = playwright.chromium.launch(
-                executable_path=executable,
+                executable_path=os.environ.get("XMARKS_CHROMIUM_PATH"),
                 args=["--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"],
             )
-            yield browser
-            browser.close()
-    except Error as exc:
-        unavailable(f"Chromium unavailable: {exc}")
+        except Error as exc:
+            unavailable(f"Chromium unavailable: {exc}")
+        stack.callback(browser.close)
+        yield browser
 
 
 @pytest.fixture
@@ -205,6 +282,44 @@ def _plot(name, **options):
     plot = figure(name=name, width=320, height=260, toolbar_location=None, tools="", **options)
     plot.grid.visible = False
     return plot
+
+
+def test_browser_initially_hidden_layer_reaches_idle_without_ink(bokeh_page):
+    plot = _plot("hidden", output_backend="svg", x_range=(0, 10), y_range=(0, 10))
+    layer = render_annotations(plot, _mixed_annotations())
+    layer.set_visible(False)
+
+    page = bokeh_page(plot)
+    svg = page.evaluate("plotView('hidden').canvas_view.primary.canvas.outerHTML")
+    assert "right edge" not in svg
+    assert "#dd0000" not in svg
+
+
+def test_browser_paints_polygon_and_ellipse_on_secondary_range(bokeh_page):
+    hv = pytest.importorskip("holoviews")
+    from xmarks.renderers.holoviews import annotation_hook
+
+    hv.extension("bokeh")
+    source = xr.DataArray([300, 500], dims="x", coords={"x": [0, 10]}, name="b")
+    marks = annotate(source)
+    marks.polygon(COORDS, [(2, 380), (4, 380), (3, 425)],
+                  fill_color="#ff0000", fill_opacity=1, stroke_width=0)
+    marks.ellipse(COORDS, (7, 400), (1, 25), fill_color="#00ff00", fill_opacity=1, stroke_width=0)
+    primary = hv.Curve(([0, 10], [0, 1]), kdims="x", vdims="a")
+    secondary = hv.Curve(source).opts(hooks=[annotation_hook(source)], backend="bokeh")
+    overlay = (primary * secondary).opts(multi_y=True, backend="bokeh")
+    plot = hv.renderer("bokeh").get_plot(overlay).state
+    plot.name = "overlay"
+    page = bokeh_page(plot)
+    colors = page.evaluate("""() => {
+        const view = plotView('overlay');
+        const xscale = view.frame.x_scale;
+        const yscale = view.frame.y_scales.get('b');
+        const ctx = view.canvas_view.primary.ctx;
+        return [3, 7].map(x => Array.from(ctx.getImageData(
+            Math.round(xscale.compute(x)), Math.round(yscale.compute(400)), 1, 1).data));
+    }""")
+    assert colors == [[255, 0, 0, 255], [0, 255, 0, 255]]
 
 
 def test_browser_draw_order_and_vector_export(bokeh_page):

@@ -120,6 +120,58 @@ def test_dates_and_durations_are_converted_before_backend_encoding():
     assert items[1].values == (12,)
 
 
+@pytest.mark.parametrize("width", [2, 3])
+def test_band_midpoint_preserves_integer_precision_for_converter(width):
+    origin = 2**60
+    da = xr.DataArray([1], dims="x")
+    annotate(da).band("x", (origin + 100, origin + 100 + width), label="center")
+    layer, items, _ = _render(da, x=AxisBinding("x", lambda value: value - origin))
+    assert layer.skipped == ()
+    assert items[0].values == (100, 100 + width)
+    assert items[0].label.anchor == (100 + width / 2, None)
+
+
+def test_ellipse_preserves_offsets_through_conversion_and_skips_a_flat_projection():
+    origin = 2**60
+    da = xr.DataArray([1], dims="x")
+    annotate(da).ellipse(("x", "$value"), (origin + 100, 0), (2, 1), label="center")
+    layer, items, _ = _render(da, x=AxisBinding("x", lambda value: value - origin))
+    assert layer.skipped == ()
+    ellipse, = items
+    assert ellipse.label.anchor == (100, 0)
+    for (x, y), angle in zip(ellipse.points, np.arange(128) * np.pi / 64, strict=True):
+        assert (x, y) == pytest.approx((100 + 2 * np.cos(angle), np.sin(angle)))
+
+    layer, items, _ = _render(da)
+    assert items == []
+    assert len(layer.skipped) == 1
+    assert "zero area in plotted coordinates" in layer.skipped[0].reason
+
+
+def test_float_band_midpoint_uses_floating_point_converter_arithmetic():
+    da = xr.DataArray([1], dims="x")
+    annotate(da).band("x", (3e9, 5e9), label="center")
+    layer, items, _ = _render(da, x=AxisBinding("x", np.square))
+    assert layer.skipped == ()
+    assert items[0].values == (9e18, 2.5e19)
+    assert items[0].label.anchor == (1.6e19, None)
+
+
+def test_paths_collapsing_after_conversion_are_skipped():
+    origin = 2**53
+    da = xr.DataArray([1], dims="x")
+    coords = ("x", "$value")
+    (annotate(da)
+     .polyline(coords, [(origin, 1), (origin + 1, 1)], label="collapsed")
+     .polygon(coords, [(0, origin), (1, origin + 1), (2, origin)], label="flat")
+     .polyline(coords, [(0, 0), (1, 0), (0, 0)])
+     .polygon(coords, [(origin, origin), (origin + 2, origin), (origin, origin + 2)]))
+    layer, items, _ = _render(da)
+    assert [(s.index, s.type) for s in layer.skipped] == [(0, "polyline"), (1, "polygon")]
+    assert all("plotted coordinates" in s.reason for s in layer.skipped)
+    assert [a.kind for a in items] == ["polyline", "polygon"]
+
+
 def test_skips_updates_and_detachment():
     da = xr.DataArray(np.zeros((3, 4)), dims=("a", "b"))
     (annotate(da).rule("a", 0, id="missing")

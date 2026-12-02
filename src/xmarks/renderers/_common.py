@@ -11,13 +11,15 @@ from fractions import Fraction
 import numpy as np
 import xarray as xr
 
-from .._validation import AnnotationError, _axis_kind, _coordinate_value, _timestamp, target
+from .._validation import AnnotationError, _axis_kind, _coordinate_value, _polygon_has_area, _timestamp, target
 from ..api import XarrayObject, get_annotations
 
-Scalar = int | float | np.datetime64
-Encoder = Callable[[int, Scalar, str, np.dtype], float]
+BackendScalar = int | float | Fraction | np.datetime64
+Encoder = Callable[[int, BackendScalar, str, np.dtype], float]
 Point = tuple[float, float]
 _EPOCH = date(1970, 1, 1).toordinal() * 86400
+# From this magnitude onward, binary64 cannot distinguish half-integer positions.
+_SUBUNIT_LIMIT = 2**52
 _ACCENT = "#0072B2"
 _POSITION_FIELDS = {
     "point": ("at",),
@@ -33,10 +35,11 @@ class AxisBinding:
 
     The converter receives numbers, durations in seconds, or UTC datetime64
     scalars and returns a finite number in plotted units or a datetime scalar.
+    Derived positions near large integer origins can be exact fractions.
     """
 
     reference: str
-    convert: Callable[[Scalar], Scalar | date] | None = None
+    convert: Callable[[BackendScalar], BackendScalar | date] | None = None
 
     def __post_init__(self):
         if not isinstance(self.reference, str) or not self.reference:
@@ -165,6 +168,9 @@ def _checked_value(value, kind, reference):
         return _timestamp(value) - _EPOCH
     if isinstance(value, str):
         raise AnnotationError(f"coordinate {reference!r} requires a numeric position")
+    if kind == "duration" and isinstance(value, float):
+        # Use the stored decimal seconds for midpoint arithmetic and backend quantization.
+        return Fraction(str(value))
     return value
 
 
@@ -185,6 +191,8 @@ def _axis_encoder(da, binding, axis, encode, *, ellipse=False):
         output_kind = kind
         if binding.convert is not None:
             try:
+                if kind == "duration" and isinstance(coordinate, Fraction):
+                    coordinate = float(coordinate)
                 coordinate = binding.convert(coordinate)
             except Exception as exc:
                 raise AnnotationError(f"conversion for {reference!r} failed: {exc}") from exc
@@ -192,7 +200,7 @@ def _axis_encoder(da, binding, axis, encode, *, ellipse=False):
                 normalized = _coordinate_value(coordinate, reference, None)
                 coordinate = _instant(_timestamp(normalized) - _EPOCH)
                 output_kind = "datetime"
-            elif (isinstance(coordinate, (int, float, np.integer, np.floating))
+            elif (isinstance(coordinate, (int, float, Fraction, np.integer, np.floating))
                   and not isinstance(coordinate, (bool, np.bool_, np.timedelta64))):
                 output_kind = "numeric"
             else:
@@ -207,6 +215,23 @@ def _axis_encoder(da, binding, axis, encode, *, ellipse=False):
     return kind, convert
 
 
+def _band_midpoint(lo, hi, kind):
+    midpoint = (Fraction(lo) + Fraction(hi)) / 2
+    if isinstance(lo, int) and isinstance(hi, int):
+        if midpoint.denominator == 1:
+            return midpoint.numerator
+        if abs(midpoint) >= _SUBUNIT_LIMIT:
+            return midpoint
+    return float(midpoint) if kind == "numeric" else midpoint
+
+
+def _offset(center, delta):
+    if isinstance(center, int) and abs(center) >= _SUBUNIT_LIMIT:
+        # A binding may remove the integer origin before conversion to plot units.
+        return center + Fraction(delta)
+    return center + delta
+
+
 def _ellipse(a):
     angle = math.radians(a.get("angle_deg", 0) % 360)
     c, s = math.cos(angle), math.sin(angle)
@@ -215,7 +240,7 @@ def _ellipse(a):
     for i in range(128):
         t = math.tau * i / 128
         p, w = r * math.cos(t), q * math.sin(t)
-        yield u + p * c - w * s, v + p * s + w * c
+        yield _offset(u, p * c - w * s), _offset(v, p * s + w * c)
 
 
 def _styles(a, anchor, axis):
@@ -272,8 +297,7 @@ def _resolve(a, da, bindings, encode):
             if values[0] == values[1]:
                 raise AnnotationError("band bounds collapse in plotted coordinates")
             if "label" in a:
-                midpoint = (Fraction(lo) + Fraction(hi)) / 2
-                location = convert(midpoint if k == "datetime" else float(midpoint))
+                location = convert(_band_midpoint(lo, hi, k))
             else:
                 location = values[0]
         anchor = (location, None) if axis == 0 else (None, location)
@@ -291,7 +315,11 @@ def _resolve(a, da, bindings, encode):
         points = tuple(map(position, raw))
         if kind in {"arrow", "segment"} and points[0] == points[-1]:
             raise AnnotationError(f"{kind} endpoints collapse in plotted coordinates")
+        if kind == "polyline" and len(set(points)) < 2:
+            raise AnnotationError("polyline vertices collapse in plotted coordinates")
         anchor = points[0] if kind == "polygon" else points[-1]
+    if kind in {"polygon", "ellipse"} and not _polygon_has_area([(Fraction(x), Fraction(y)) for x, y in points]):
+        raise AnnotationError(f"{kind} has zero area in plotted coordinates")
     style, label = _styles(a, anchor, axis)
     return ResolvedAnnotation(kind, axis, values, points, style, label)
 

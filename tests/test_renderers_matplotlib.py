@@ -114,6 +114,36 @@ def test_all_primitives_and_styles_draw_in_order(axes, image):
     )
 
 
+def test_zero_width_dashed_strokes_preserve_fill_and_label_on_export(axes, image):
+    (
+        annotate(image)
+        .band(
+            "x",
+            (0.25, 0.75),
+            stroke_width=0,
+            stroke_dash="dashed",
+            fill_color="#00FF00",
+            label="Band label",
+        )
+        .rule("y", 0.5, stroke_width=0, stroke_dash="dotted")
+        .arrow(
+            ("x", "y"), (0.25, 0.25), (0.75, 0.75),
+            stroke_width=0, stroke_color="#FF0088", label="Arrow label",
+            label_style={"color": "#222222"},
+        )
+    )
+    assert render_annotations(axes, image).skipped == ()
+    axes.figure.canvas.draw()
+    svg = BytesIO()
+    with mpl.rc_context({"svg.fonttype": "none"}):
+        axes.figure.savefig(svg, format="svg")
+    axes.figure.savefig(BytesIO(), format="pdf")
+    assert b"fill: #00ff00" in svg.getvalue()
+    assert b">Band label</text>" in svg.getvalue()
+    assert b"#ff0088" not in svg.getvalue()
+    assert b">Arrow label</text>" in svg.getvalue()
+
+
 @pytest.mark.parametrize(
     ("marker", "native"),
     [

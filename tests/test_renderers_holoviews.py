@@ -1,4 +1,6 @@
 import importlib
+import subprocess
+import sys
 from unittest.mock import Mock
 
 import pytest
@@ -79,7 +81,8 @@ def test_native_curve_uses_dimension_names_and_swapped_display_axes(backend, ren
     calls.assert_called_once()
     assert calls.call_args.args[0] is native
     xr.testing.assert_identical(calls.call_args.args[1], ds["signal"])
-    assert calls.call_args.kwargs == {"x": None, "y": y, "inferred_axes": ("$value", "energy")}
+    assert calls.call_args.kwargs["inferred_axes"] == ("$value", "energy")
+    assert calls.call_args.kwargs["x"] is None
     assert calls.call_args.kwargs["y"] is y
     assert layers[0].skipped == ()
     assert _limits(native, backend) == _limits(_native_plot(baseline, backend), backend)
@@ -135,6 +138,135 @@ def test_frame_callback_overrides_linked_source_and_can_clear_layer(backend, ren
     assert layers[-1].skipped == ()
 
 
+def test_linked_multivariable_frames_use_plotted_variable(backend, render_calls):
+    calls, layers = render_calls
+    sources = [_curve(2), _curve(3)]
+
+    def frame(index):
+        source = sources[index]
+        dataset = source.to_dataset().assign(spare=source * 2)
+        return hv.Dataset(dataset).to(hv.Curve, "energy", "signal")
+
+    dynamic = hv.DynamicMap(frame, kdims=["index"]).redim.values(index=[0, 1])
+    plot = hv.renderer(backend).get_plot(
+        dynamic.opts(hooks=[annotation_hook(_curve(1))], backend=backend),
+    )
+    xr.testing.assert_identical(calls.call_args.args[1], sources[0])
+    plot.update((1,))
+    xr.testing.assert_identical(layers[0].update.call_args.args[0], sources[1])
+
+
+def test_hvplot_curve_selects_displayed_variable_with_hover_columns(backend, render_calls):
+    pytest.importorskip("hvplot.xarray")
+    calls, _ = render_calls
+    dataset = _curve(2).to_dataset().assign(extra=_curve(3))
+    curve = dataset.hvplot.line(x="energy", y="signal", hover_cols=["extra"])
+    assert [dim.name for dim in curve.vdims] == ["signal", "extra"]
+    hv.renderer(backend).get_plot(curve.opts(hooks=[annotation_hook(dataset)], backend=backend))
+    calls.assert_called_once()
+    xr.testing.assert_identical(calls.call_args.args[1], dataset["signal"])
+
+
+def test_overlay_hides_and_restores_only_the_missing_curves_annotations(backend):
+    def curve(name, value):
+        source = xr.DataArray([1, 2, 3], dims="x", coords={"x": [0, 1, 2]}, name=name.lower())
+        annotate(source).rule("x", value, label=name)
+        return hv.Curve(source, label=name).opts(hooks=[annotation_hook(source)], backend=backend)
+
+    a, b = curve("A", 0.5), curve("B", 1.5)
+    frames = hv.DynamicMap(
+        lambda k: hv.Overlay([a] if k == 1 else [a, b]), kdims="k",
+    ).redim.values(k=[0, 1, 2])
+    plot = hv.renderer(backend).get_plot(frames)
+    axis = _native_plot(plot, backend)
+
+    def visible_marks():
+        shown = []
+        if backend == "bokeh":
+            for group in _bokeh_layers(axis):
+                if group.visible:
+                    for child in group.renderers:
+                        if child.visible:
+                            shown.append(child.text.text if hasattr(child, "text") else child.location)
+        else:
+            for group in axis.artists:
+                if group.get_visible():
+                    for child in group.get_children():
+                        shown.append(child.get_text() if hasattr(child, "get_text") else child.get_xdata()[0])
+        return shown
+
+    assert visible_marks() == [0.5, "A", 1.5, "B"]
+    plot.update((1,))
+    assert visible_marks() == [0.5, "A"]
+    plot.update((2,))
+    assert visible_marks() == [0.5, "A", 1.5, "B"]
+
+
+def test_static_hidden_curve_hides_its_annotations(backend, caplog):
+    source = _curve(2)
+    annotate(source).rule("energy", 2.5, label="hidden")
+    curve = hv.Curve(source).opts(visible=False, hooks=[annotation_hook(source)], backend=backend)
+    plot = hv.renderer(backend).get_plot(curve)
+    if backend == "bokeh":
+        from bokeh.embed import file_html
+        from bokeh.resources import CDN
+
+        assert not plot.handles["glyph_renderer"].visible
+        group, = _bokeh_layers(plot.state)
+        assert not any(child.visible for child in group.renderers)
+        file_html(plot.state, CDN)
+        assert "trying to use real Python" not in caplog.text
+    else:
+        assert not plot.handles["artist"].get_visible()
+        group, = plot.handles["axis"].artists
+        assert not group.get_visible()
+
+
+def test_empty_first_bokeh_frame_includes_later_glyphs_in_server_bundle():
+    pytest.importorskip("bokeh")
+    # Model registration is process-wide. Other tests may already have loaded the adapter.
+    code = """
+import holoviews as hv
+import xarray as xr
+from bokeh.embed.bundle import bundle_for_objs_and_resources
+from bokeh.resources import Resources
+from xmarks import annotate
+from xmarks.renderers.holoviews import annotation_hook
+
+hv.extension("bokeh")
+source = xr.DataArray([1, 2], dims="x", name="signal")
+annotate(source).point(("x", "$value"), (0, 1))
+hook = annotation_hook(source, source_for_frame=lambda p, e: source if p.current_key == (1,) else None)
+frames = hv.DynamicMap(lambda k: hv.Curve(source), kdims="k").redim.values(k=[0, 1])
+plot = hv.renderer("bokeh").get_plot(frames.opts(hooks=[hook]))
+assert all(r.name != "xmarks-layer" for r in plot.state.renderers)
+bundle = bundle_for_objs_and_resources(None, Resources(mode="server"))
+assert any("/extensions/xmarks/xmarks.js" in str(url) for url in bundle.js_files)
+plot.update((1,))
+layer, = (r for r in plot.state.renderers if r.name == "xmarks-layer")
+assert layer.renderers[0].glyph.__qualified_model__ == "xmarks.CanvasScatter"
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_bokeh_secondary_range_used_for_geometry_labels_and_log_domain():
+    pytest.importorskip("bokeh")
+    hv.extension("bokeh")
+    source = xr.DataArray([300, 400, 500], dims="x", coords={"x": [1, 2, 3]}, name="b")
+    annotate(source).rule("$value", 400, label="threshold").rule("$value", -1)
+    annotate(source).point(("x", "$value"), (2, 400))
+    secondary = hv.Curve(source).opts(logy=True, hooks=[annotation_hook(source)], backend="bokeh")
+    overlay = (hv.Curve((source / 300).rename("a")) * secondary).opts(multi_y=True, backend="bokeh")
+    plot = hv.renderer("bokeh").get_plot(overlay)
+
+    layer, = _bokeh_layers(plot.state)
+    rule, point, label = layer.renderers
+    assert rule.location == label.y == 400
+    assert point.data_source.data["y"] == (400,)
+    assert all(child.y_range_name == "b" for child in layer.renderers)
+    assert plot.state.extra_y_ranges["b"].start < rule.location < plot.state.extra_y_ranges["b"].end
+
+
 def test_changed_displayed_dimensions_replace_only_that_plots_layer(backend, render_calls):
     calls, layers = render_calls
     source = _curve(dim="energy")
@@ -164,21 +296,27 @@ def test_changed_displayed_dimensions_replace_only_that_plots_layer(backend, ren
     layers[1].remove.assert_not_called()
 
 
-def test_invalid_dynamic_metadata_clears_previous_layer_and_warns(backend, render_calls, caplog):
+@pytest.mark.parametrize("failure", ["metadata", "callback"])
+def test_dynamic_failure_clears_previous_layer_and_warns(backend, render_calls, caplog, failure):
     _, layers = render_calls
     source = _curve()
     malformed = source.assign_attrs({ATTR_NAME: "not JSON"})
     frames = hv.DynamicMap(
         lambda index: hv.Curve([source, malformed][index]), kdims=["index"],
     ).redim.values(index=[0, 1])
-    frames = frames.opts(hooks=[annotation_hook(source)], backend=backend)
+
+    def lookup(plot, element):
+        return {(0,): source}[plot.current_key]
+
+    hook = annotation_hook(source, source_for_frame=lookup if failure == "callback" else None)
+    frames = frames.opts(hooks=[hook], backend=backend)
     plot = hv.renderer(backend).get_plot(frames)
     native = _native_plot(plot, backend)
 
     plot.update((1,))
     layers[0].remove.assert_called_once_with()
     assert "could not be applied" in caplog.text
-    assert "JSON" in caplog.text
+    assert ("JSON" if failure == "metadata" else "(1,)") in caplog.text
     assert not (native.artists if backend == "matplotlib" else _bokeh_layers(native))
 
     plot.update((0,))
@@ -221,6 +359,46 @@ def test_final_dynamic_raster_keeps_current_linked_source(backend, render_calls,
     else:
         layer, = _bokeh_layers(_native_plot(plot, backend))
         assert layer.renderers[0].location == 3
+
+
+@pytest.mark.parametrize("use_callback", [False, True])
+@pytest.mark.parametrize("operation, collision", [("datashade", "R"), ("rasterize", "Count")])
+def test_rasterized_curve_ignores_generated_dims(backend, render_calls, use_callback, operation, collision):
+    pytest.importorskip("datashader")
+    from holoviews.operation import datashader
+
+    calls, layers = render_calls
+    dataset = _curve(2).to_dataset().assign({collision: _curve(3)})
+    curve = hv.Dataset(dataset).to(hv.Curve, "energy", "signal")
+    raster = getattr(datashader, operation)(curve, width=12, height=10, dynamic=False, vdim_prefix="")
+    assert raster.vdims[0].name == collision
+    resolve = (lambda plot, element: dataset) if use_callback else None
+    hook = annotation_hook(_curve(1), source_for_frame=resolve)
+    plot = hv.renderer(backend).get_plot(raster.opts(hooks=[hook], backend=backend))
+
+    xr.testing.assert_identical(calls.call_args.args[1], dataset["signal"])
+    assert layers[0].skipped == ()
+    native = _native_plot(plot, backend)
+    if backend == "matplotlib":
+        assert native.artists[0].get_children()[0].get_xdata() == (2, 2)
+    else:
+        layer, = _bokeh_layers(native)
+        assert layer.renderers[0].location == 2
+
+
+def test_datashaded_curve_without_linked_xarray_uses_the_supplied_dataset(backend, render_calls):
+    pytest.importorskip("datashader")
+    from holoviews.operation.datashader import datashade
+
+    calls, layers = render_calls
+    source = _curve(2)
+    owner = source.to_dataset().assign(R=_curve(3))
+    curve = hv.Curve((source.energy.values, source.values), kdims="energy", vdims="signal")
+    shaded = datashade(curve, width=12, height=10, dynamic=False)
+    hv.renderer(backend).get_plot(shaded.opts(hooks=[annotation_hook(owner)], backend=backend))
+
+    xr.testing.assert_identical(calls.call_args.args[1], source)
+    assert layers[0].skipped == ()
 
 
 def test_aggregate_with_source_variable_name_keeps_original_metadata(backend, render_calls):
