@@ -17,7 +17,7 @@ This is a project-defined format. It is not a registered CF, NeXus, Vega-Lite or
 }
 ```
 
-The top-level object must contain exactly `version` (integer constant 1) and `annotations` (ordered array, possibly empty). Unknown properties are invalid throughout v1. Unknown types and versions are rejected by the package; future renderers should distinguish incompatible documents from valid annotations that cannot be displayed in a particular view.
+The top-level object must contain exactly `version` (integer constant 1) and `annotations` (ordered array, possibly empty). Unknown properties are invalid throughout v1. Unknown types and versions are rejected by the package; the renderers report a validation error for incompatible documents and a skipped-annotation diagnostic for valid marks that cannot be displayed.
 
 Every annotation includes a `type` discriminator, the type-specific geometry fields, optional `id` and `label`, and, for geometry types other than `text`, optional `style`. `label_style` is optional and requires `label`. A text annotation requires `label` and does not accept `style`. IDs and labels are nonempty strings. IDs, where present, must be unique within the document. Labels are plain text.
 

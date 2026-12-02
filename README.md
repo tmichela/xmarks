@@ -2,7 +2,7 @@
 
 A small standalone Python package for backend-independent scientific plot annotations. Stores versioned JSON in `DataArray.attrs["xmarks"]`, preserving annotations alongside NetCDF/HDF5 data without a plotting-library dependency.
 
-**Status:** xmarks implements annotation creation, management and validation. Rendering adapters are planned. The bundled v1 schema follows a project-defined convention.
+Optional adapters render annotations on existing Bokeh, Matplotlib, and HoloViews plots. The bundled v1 schema follows a project-defined convention.
 
 ## Installation
 
@@ -40,9 +40,28 @@ print(get_annotations(spectrum))
 
 The builder modifies attributes in place and returns itself for chaining. Data and coordinates are unchanged. Coordinates are referenced by name; `$value` identifies the owning variable's values. Geometry follows the displayed axes rather than assuming an x/y orientation.
 
-![Illustration of the intended rendering](docs/assets/spectrum.svg)
+### Render on an existing plot
 
-*Illustration of the proposed rendering; the current package stores metadata only.*
+Install a renderer with `python -m pip install 'xmarks[matplotlib]'`, then add the annotations to the axes that hold your scientific plot.
+
+```python
+# Requires matplotlib
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from xmarks.renderers.matplotlib import render_annotations
+
+fig = Figure()
+FigureCanvasAgg(fig)
+ax = fig.subplots()
+spectrum.plot.line(ax=ax)
+layer = render_annotations(ax, spectrum)
+assert not layer.skipped
+fig.savefig("annotated-spectrum.svg")
+```
+
+![Gallery of all ten annotation primitives rendered over a detector image](docs/assets/annotation-gallery.svg)
+
+See the [rendering tutorial](docs/tutorials/rendering.md) for Bokeh and HoloViews examples and the gallery generator.
 
 ### Images and Datasets
 
@@ -76,7 +95,7 @@ All metadata is stored as a normal JSON string attribute. No custom file I/O or 
 
 ## Documentation
 
-Start with the [documentation home](docs/index.md) or [getting started](docs/getting-started.md). The documentation includes tutorials for [spectra and time series](docs/tutorials/spectra.md), [images and ROIs](docs/tutorials/images.md), [persistence](docs/tutorials/persistence.md) and [editing](docs/tutorials/editing.md), a complete [API reference](docs/reference/api.md), [JSON schema](docs/reference/schema.md), [coordinate semantics](docs/reference/coordinates.md), [styles and labels](docs/reference/styles.md), [rendering contract](docs/reference/rendering.md) and [FAQ](docs/faq.md).
+Start with the [documentation home](docs/index.md) or [getting started](docs/getting-started.md). The documentation includes tutorials for [spectra and time series](docs/tutorials/spectra.md), [images and ROIs](docs/tutorials/images.md), [persistence](docs/tutorials/persistence.md) and [editing](docs/tutorials/editing.md), a complete [API reference](docs/reference/api.md), [JSON schema](docs/reference/schema.md), [coordinate semantics](docs/reference/coordinates.md), [styles and labels](docs/reference/styles.md), [rendering adapters](docs/reference/rendering.md) and [FAQ](docs/faq.md).
 
 To serve or build the MkDocs site locally:
 
@@ -89,16 +108,6 @@ mkdocs build --strict
 
 The [machine-readable schema](src/xmarks/xmarks-v1.schema.json) is also installed with the library and available from `schema()`.
 
-## Next development steps
-
-1. **Shared renderer infrastructure** — coordinate resolution, data/display conversions, common geometry and styling, diagnostics and lifecycle management.
-2. **Bokeh adapter** — optional `renderers.bokeh` module for all primitives, labels, correct layering and no autoscale interference. Keep annotations separate from rasterization.
-3. **HoloViews / Panel integration** — optional plot hook or adapter, with dynamic updates, slice-aware visibility, rasterized plots and idempotent annotation lifecycle.
-4. **Matplotlib adapter** — optional `renderers.matplotlib` module with equivalent geometry, CSS-pixel style conversion, headless rendering and vector export tests.
-5. **Integration and release** — add CI, version compatibility tests and a rendered example gallery; integrate with consumers such as DAMNIT/Tinmad; choose a license and publish the package and documentation.
-
-The planned API could be `render_annotations(figure, data, x="energy", y="$value")`. This function and the `renderers` modules do not exist yet. All plotting dependencies should remain optional. See the [detailed roadmap](docs/development/roadmap.md) for acceptance criteria and deferred features, and the [rendering contract](docs/reference/rendering.md) for backend mappings.
-
 ## Development
 
 ```sh
@@ -107,6 +116,4 @@ python -m pytest
 mkdocs build --strict
 ```
 
-The suite covers the annotation API, semantic validation, JSON persistence, Dataset isolation, NetCDF round trips and documentation consistency. Tests for optional NetCDF engines skip if the engine is unavailable. See the [developer guide](docs/development/contributing.md).
-
-No license has been assigned to this draft; select the appropriate license before publishing.
+The suite covers annotation metadata, NetCDF round trips, renderer behavior and documentation consistency. Tests for optional NetCDF engines skip if the engine is unavailable. See the [developer guide](docs/development/contributing.md).

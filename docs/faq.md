@@ -2,7 +2,7 @@
 
 ## Why don't annotations appear with `da.plot()` or hvPlot?
 
-Version 0.1.1 stores and validates annotation metadata only. Plotting libraries do not know about the custom attribute. Adapters are planned; see the [roadmap](development/roadmap.md).
+Apply an xmarks adapter after creating the plot. Use `render_annotations()` on a Bokeh figure or Matplotlib axes, or attach `annotation_hook()` as a HoloViews plot hook. See the [rendering tutorial](tutorials/rendering.md).
 
 ## Is this a standard NetCDF or NeXus convention?
 
@@ -26,7 +26,7 @@ Check its exact name and dtype. A dimension without explicit coordinates is allo
 
 ## Why is my duration annotation in the wrong place?
 
-Raw numeric duration values represent seconds, not the dtype resolution. Pass `np.timedelta64(5, "ns")` to store five nanoseconds as `5e-9` seconds. A renderer must apply the plot's duration conversion consistently.
+Raw numeric duration values represent seconds, not the dtype resolution. Pass `np.timedelta64(5, "ns")` to store five nanoseconds as `5e-9` seconds. Use an [axis binding](reference/rendering.md#displayed-axes) when the plot uses a different duration scale.
 
 ## What happens when I slice, rename or convert units?
 
@@ -38,7 +38,7 @@ Not directly. An ellipse or polygon is a geometry description, not a computed ma
 
 ## Why is an annotation outside the data extent accepted?
 
-Reference values often lie beyond sampled points. Geometry is validated independently of the data extent. Future renderers should not automatically extend the plot range for annotations.
+Reference values often lie beyond sampled points. Geometry is validated independently of the data extent. The adapters preserve the scientific plot's data ranges, so pan, zoom, or set the plot limits to see annotations outside the current view.
 
 ## Can I recover from invalid JSON or a stale coordinate?
 

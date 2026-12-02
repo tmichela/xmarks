@@ -20,7 +20,7 @@ mkdocs serve
 mkdocs build --strict
 ```
 
-Markdown pages can also be read directly in the repository. The generated `site/` directory is a build product and is not required for the Python package. Update API examples and reference tables when changing implementation. The diagrams are explanatory SVG illustrations, not screenshots from a working plotting adapter.
+Markdown pages can also be read directly in the repository. The generated `site/` directory is a build product and is not required for the Python package. Update API examples and reference tables when changing implementation. Regenerate the [annotation gallery](../tutorials/rendering.md#gallery) with `python examples/render_gallery.py` after intentional visual changes. Install the Matplotlib extra first.
 
 The canonical JSON Schema lives at `src/xmarks/xmarks-v1.schema.json`. The copies in `docs/assets/` are included so the website can serve standalone downloads. After an intentional schema or example change, synchronize them:
 
@@ -60,5 +60,3 @@ Run `uv build --no-sources` to build the source distribution and wheel in `dist/
 For the first PyPI release, register a pending Trusted Publisher for `xmarks` with the GitHub repository owner and name, workflow filename `publish.yml`, and environment `pypi`. Create the matching `pypi` environment in GitHub. See the [PyPI setup guide](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).
 
 Publish a GitHub Release for the commit containing the intended version in `pyproject.toml`. The workflow builds both distributions, checks the schema in the installed wheel, and uploads the artifacts to PyPI with `uv publish`.
-
-No license has been assigned to the draft package. Select a license, maintainer metadata and repository URLs before public release; do not assume that distribution of this draft establishes a public open-source license.

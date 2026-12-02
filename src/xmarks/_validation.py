@@ -301,6 +301,11 @@ def _intersects(a, b, c, d):
     return ((o1 > 0 and o2 < 0) or (o1 < 0 and o2 > 0)) and ((o3 > 0 and o4 < 0) or (o3 < 0 and o4 > 0))
 
 
+def _polygon_has_area(points) -> bool:
+    # Shoelace sum over exact coordinates, including the closing edge.
+    return sum(points[i - 1][0] * y - points[i - 1][1] * x for i, (x, y) in enumerate(points)) != 0
+
+
 def _validate_polygon(points: list[tuple]) -> None:
     # Accept an explicitly closed ring as well as an implicitly closed ring.
     if points[0] == points[-1]:
@@ -324,7 +329,7 @@ def _validate_polygon(points: list[tuple]) -> None:
                 continue
             if _intersects(a, b, c, d):
                 raise AnnotationError("polygon must not self-intersect")
-    if sum(_orientation((0, 0), points[i], points[(i + 1) % n]) for i in range(n)) == 0:
+    if not _polygon_has_area(points):
         raise AnnotationError("polygon must have nonzero area")
 
 

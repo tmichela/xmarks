@@ -45,9 +45,8 @@ def test_documentation_python_examples(path, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     namespace = {"__name__": "__main__"}
     for index, code in enumerate(blocks):
-        if "# Requires h5netcdf and h5py" in code and not (importlib.util.find_spec("h5netcdf") and importlib.util.find_spec("h5py")):
-            continue
-        if "# Requires scipy" in code and not importlib.util.find_spec("scipy"):
+        requires = re.search(r"^# Requires (\w+(?: and \w+)*)(?:[,.]|$)", code, re.MULTILINE)
+        if requires and any(importlib.util.find_spec(name) is None for name in requires[1].split(" and ")):
             continue
         # Run checked-in examples in the shared namespace used by each page.
         exec(compile(code, f"{path.name}:example-{index + 1}", "exec"), namespace)  # noqa: S102
