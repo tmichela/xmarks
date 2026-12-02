@@ -213,6 +213,50 @@ def test_spikes_constant_height_requires_explicit_height_binding(backend, render
     _assert_rule_positions(_native_plot(explicit, backend), backend, [("x", 200), ("y", 0.5)])
 
 
+@pytest.mark.parametrize("invert", [False, True])
+def test_hvplot_histogram_uses_sampled_variable(backend, invert):
+    pytest.importorskip("hvplot.xarray")
+    dataset = xr.Dataset({"signal": ("time", [10, 20, 30]), "signal_count": ("time", [100, 200, 300])})
+    annotate(dataset, variable="signal").rule("$value", 20)
+    annotate(dataset, variable="signal_count").rule("$value", 299)
+    histogram = dataset.hvplot.hist(y="signal")
+    assert histogram.vdims[0].name == "signal_count"
+
+    plot = hv.renderer(backend).get_plot(
+        histogram.opts(invert_axes=invert, hooks=[annotation_hook(dataset)], backend=backend),
+    )
+    _assert_rule_positions(_native_plot(plot, backend), backend, [("y" if invert else "x", 20)])
+
+
+def test_computed_histogram_count_axis_requires_explicit_binding(backend, render_calls):
+    _, layers = render_calls
+    data = xr.DataArray(
+        [10, 20, 30], dims="time", coords={"time": [1, 2, 3], "signal_count": ("time", [80, 81, 82])},
+        name="signal",
+    )
+    annotate(data).rule("$value", 20).rule("signal_count", 81)
+    histogram = hv.operation.histogram(hv.Curve(data, kdims="time", vdims="signal"), dimension="signal")
+
+    renderer = hv.renderer(backend)
+    plot = renderer.get_plot(histogram.opts(hooks=[annotation_hook(data)], backend=backend))
+    _assert_rule_positions(_native_plot(plot, backend), backend, [("x", 20)])
+    skipped, = layers[0].skipped
+    assert "'signal_count' is not displayed" in skipped.reason
+
+    hook = annotation_hook(data, y=AxisBinding("signal_count", lambda value: value - 80))
+    explicit = renderer.get_plot(histogram.opts(hooks=[hook], backend=backend))
+    _assert_rule_positions(_native_plot(explicit, backend), backend, [("x", 20), ("y", 1)])
+
+
+def test_prebinned_histogram_selects_annotated_counts(backend):
+    dataset = xr.Dataset({"counts": ("time", [10, 20, 30]), "other": ("time", [100, 200, 300])})
+    annotate(dataset, variable="counts").rule("$value", 15)
+    histogram = hv.Histogram(([0, 1, 2, 3], dataset.counts.values), kdims="time", vdims="counts")
+
+    plot = hv.renderer(backend).get_plot(histogram.opts(hooks=[annotation_hook(dataset)], backend=backend))
+    _assert_rule_positions(_native_plot(plot, backend), backend, [("y", 15)])
+
+
 def test_batched_overlay_draws_one_layer_using_its_member_axes():
     pytest.importorskip("bokeh")
     hv.extension("bokeh")

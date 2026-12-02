@@ -53,6 +53,8 @@ For a hook on the entire overlay, an axis can be inferred when the active subplo
 
 For Dataset-backed curves and scatter plots, the hook uses the plotted value dimension to select the annotated variable, including when hvPlot adds hover columns. In a dynamic overlay, the curve's annotations disappear when a frame omits that curve and return when it reappears. With a Bokeh legend's `click_policy="hide"`, hiding or showing a curve also hides or shows its rules and labels in standalone HTML.
 
+For computed histograms, the sampled variable supplies annotations along the bin axis. An explicit binding is required to place annotations on the count or frequency axis.
+
 ## Drawing behavior
 
 - Annotations follow zoom, pan and axis reversal. Rules and bands span the visible frame along their unrestricted axis.

@@ -68,6 +68,22 @@ def _linked_source(element, variable, frame_dims):
     return _data_array(dataset.data, variable, dataset.vdims)
 
 
+def _is_computed_histogram(element):
+    from holoviews import Histogram
+    from holoviews.operation import histogram
+
+    if not isinstance(element, Histogram):
+        return False
+    # HoloViews records histogramming either directly or as an Apply call.
+    # A pre-binned Histogram can use a real source variable for its counts.
+    for operation in element.pipeline.operations:
+        args = getattr(operation, "args", ())
+        applied = args[0] if args else operation
+        if applied is histogram or isinstance(applied, histogram):
+            return True
+    return False
+
+
 def _displayed_axes(plot, element, source):
     from holoviews.core.overlay import CompositeOverlay
 
@@ -87,6 +103,8 @@ def _displayed_axes(plot, element, source):
         return tuple(refs[0] if len(set(refs)) == 1 else None for refs in zip(*axes, strict=True))
 
     xdim, ydim = plot._get_axis_dims(element)[:2]
+    if _is_computed_histogram(element):
+        ydim = None
     if plot.invert_axes:
         xdim, ydim = ydim, xdim
 
@@ -128,7 +146,7 @@ def annotation_hook(
             isinstance(element, Image)
             and any(isinstance(op, ResampleOperation2D) for op in element.pipeline.operations)
         )
-        if raster:
+        if raster or _is_computed_histogram(element):
             return element.kdims
         if isinstance(element, (Curve, Scatter)):
             # Additional value dimensions supply hover and other metadata.
