@@ -51,6 +51,8 @@ On Bokeh overlays with `multi_y=True`, attach the hook to the curve whose range 
 
 For a hook on the entire overlay, an axis can be inferred when the active subplots agree on its dimension. If they disagree, or HoloViews reports a missing or compound dimension, marks that need that axis are skipped. Supply an explicit binding to map that coordinate to the displayed axis.
 
+On each overlay frame, the hook looks for the selected variable in the active members’ linked xarray data, giving priority to members that plot it. If their annotation documents or axis metadata disagree, or no member supplies the variable, the hook uses the supplied object. Use `source_for_frame` to choose a source explicitly.
+
 For Dataset-backed curves and scatter plots, the hook uses the plotted value dimension to select the annotated variable, including when hvPlot adds hover columns. In a dynamic overlay, the curve's annotations disappear when a frame omits that curve and return when it reappears. With a Bokeh legend's `click_policy="hide"`, hiding or showing a curve also hides or shows its rules and labels in standalone HTML.
 
 ## Drawing behavior

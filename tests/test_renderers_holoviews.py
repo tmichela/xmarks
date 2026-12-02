@@ -238,6 +238,54 @@ def test_final_overlay_axes_follow_members_in_the_current_frame(backend):
     _assert_rule_positions(native, backend, [("x", 200)])
 
 
+@pytest.mark.parametrize("shared_dataset", [True, False])
+def test_final_overlay_uses_current_acquisition(backend, shared_dataset):
+    def frame(index):
+        signal = _curve(100 * (index + 1)).copy(data=[index, 20, 30])
+        source = signal.to_dataset().assign(reference=_curve(900)).assign_coords(energy=[100, 200, 300])
+        other = source if shared_dataset else source.assign(signal=source.reference)
+        reference = hv.Curve(other, "energy", "reference")
+        return reference * hv.Curve(source, "energy", "signal")
+
+    frames = hv.DynamicMap(frame, kdims="index").redim.values(index=[0, 1, 2])
+    initial = _curve(100).to_dataset()
+    hook = annotation_hook(initial, variable="signal")
+    plot = hv.renderer(backend).get_plot(frames.opts(hooks=[hook], backend=backend))
+    for index in (0, 1, 2):
+        plot.update((index,))
+        assert plot.current_frame.values()[1].dimension_values("signal")[0] == index
+        _assert_rule_positions(_native_plot(plot, backend), backend, [("x", 100 * (index + 1))])
+
+
+def test_final_overlay_uses_fallback_when_plotted_sources_are_ambiguous(backend):
+    overlay = hv.Curve(_curve(100), label="First") * hv.Curve(_curve(200), label="Second")
+    plot = hv.renderer(backend).get_plot(
+        overlay.opts(hooks=[annotation_hook(_curve(300))], backend=backend)
+    )
+    _assert_rule_positions(_native_plot(plot, backend), backend, [("x", 300), ("y", 15)])
+
+
+def test_final_overlay_uses_current_source_shared_by_curve_and_scatter(backend, caplog):
+    def frame(index):
+        source = _curve(index + 1)
+        if index == 3:
+            source.attrs[ATTR_NAME] = []
+        return hv.Curve(source) * hv.Scatter(source)
+
+    frames = hv.DynamicMap(frame, kdims="index").redim.values(index=[0, 1, 2, 3])
+    plot = hv.renderer(backend).get_plot(frames.opts(hooks=[annotation_hook(_curve(1))], backend=backend))
+    native = _native_plot(plot, backend)
+    for index in (0, 1, 2):
+        plot.update((index,))
+        _assert_rule_positions(native, backend, [("x", index + 1), ("y", 15)])
+
+    plot.update((3,))
+    assert "must be a JSON string" in caplog.text
+    assert not (native.artists if backend == "matplotlib" else _bokeh_layers(native))
+    plot.update((0,))
+    _assert_rule_positions(native, backend, [("x", 1), ("y", 15)])
+
+
 def test_matplotlib_compound_bar_axis_skips_category_rule():
     pytest.importorskip("matplotlib")
     hv.extension("matplotlib")
