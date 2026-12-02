@@ -28,7 +28,7 @@ assert len(get_annotations(spectrum)["annotations"]) == 4
 
 ![Illustrative spectrum with a vertical rule, shaded integration window, horizontal threshold and peak marker](../assets/spectrum.svg)
 
-*Illustration of the intended rendering, not output from the package.*
+*Diagram of the rule, integration window, threshold, and peak.*
 
 A point's position is explicit: the library does not snap it to the nearest sample or calculate a peak. Use scientific calculations first if you need a detected maximum.
 
@@ -58,6 +58,27 @@ assert get_annotations(delay)["annotations"][0]["range"] == [-2e-9, 2e-9]
 
 Duration values in serialized JSON are seconds, independent of the dtype or displayed unit. A plain number `2` means two seconds, not two nanoseconds. See [coordinate semantics](../reference/coordinates.md) for precise rules.
 
+To plot the same delay values in picoseconds, use the same conversion for the annotations.
+
+```python
+# Requires matplotlib
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from xmarks.renderers import AxisBinding
+from xmarks.renderers.matplotlib import render_annotations
+
+fig = Figure()
+FigureCanvasAgg(fig)
+ax = fig.subplots()
+ax.plot(delay.delay.values / np.timedelta64(1, "ps"), delay.values)
+ax.set_xlabel("Delay (ps)")
+layer = render_annotations(
+    ax, delay, x=AxisBinding("delay", convert=lambda seconds: seconds * 1e12)
+)
+assert not layer.skipped
+fig.canvas.draw()
+```
+
 ## Exporting and displaying
 
-The annotated array can be saved using ordinary xarray I/O (see [persistence](persistence.md)). An eventual renderer can use `energy` and `$value` as displayed axes, including if axes are swapped. Until an adapter is implemented, plotting the DataArray alone shows only the underlying signal.
+The annotated array can be saved using ordinary xarray I/O (see [persistence](persistence.md)). To draw the annotations, use `energy` and `$value` as displayed axes and pass the annotated spectrum to an adapter. See [rendering annotations](rendering.md).

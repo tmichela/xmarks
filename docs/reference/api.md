@@ -1,6 +1,8 @@
 # Python API reference
 
-All public names are imported from `xmarks`. No plotting library is imported by the package.
+Import the metadata API below from `xmarks`. It works without installing a plotting library.
+
+To display the stored annotations, use an optional [plotting adapter](rendering.md).
 
 ## Types and constants
 

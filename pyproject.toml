@@ -17,6 +17,9 @@ dependencies = ["xarray", "numpy", "jsonschema>=4.18"]
 Repository = "https://github.com/tmichela/xmarks"
 
 [project.optional-dependencies]
+bokeh = ["bokeh>=3.9.2,<3.11"]
+matplotlib = ["matplotlib>=3.10,<4"]
+holoviews = ["holoviews>=1.23.1,<1.24", "bokeh>=3.9.2,<3.11"]
 test = ["pytest>=7", "scipy", "h5netcdf", "h5py"]
 docs = ["mkdocs>=1.6,<2"]
 
@@ -24,7 +27,7 @@ docs = ["mkdocs>=1.6,<2"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-xmarks = ["*.json", "py.typed"]
+xmarks = ["*.json", "py.typed", "dist/xmarks.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

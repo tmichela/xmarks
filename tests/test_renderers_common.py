@@ -1,0 +1,154 @@
+"""Shared renderer behavior, including the metadata-only installation."""
+
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+import xarray as xr
+
+from xmarks import ATTR_NAME, AnnotationError, annotate
+from xmarks.renderers import AxisBinding
+from xmarks.renderers._common import create_layer
+
+
+def _render(obj, *, x=None, y=None, variable=None, inferred_axes=(None, None), encode=None):
+    """Treat resolved annotations as the owned models for backend-neutral tests."""
+    attached = []
+    visibility = []
+
+    def replace(old, new):
+        assert tuple(attached) == old
+        attached[:] = new
+
+    layer = create_layer(
+        obj, x=x, y=y, variable=variable, inferred_axes=inferred_axes,
+        encode=encode or (lambda _axis, value, _kind, _dtype: value),
+        build=tuple, replace=replace,
+        set_visible=lambda owned, visible: visibility.append((owned, visible)),
+    )
+    return layer, attached, visibility
+
+
+def test_core_does_not_import_optional_libraries():
+    code = """
+import sys
+class BlockPlotting:
+    def find_spec(self, fullname, *args):
+        if fullname.split('.')[0] in {'bokeh', 'holoviews', 'matplotlib', 'panel'}:
+            raise AssertionError(fullname)
+sys.meta_path.insert(0, BlockPlotting())
+import xmarks
+import xmarks.renderers
+assert xmarks.schema()
+assert xmarks.renderers.AxisBinding('energy').reference == 'energy'
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_inference_order_and_partial_swap():
+    da = xr.DataArray([2., 4.], dims="energy", coords={"wavelength": ("energy", [6., 8.])})
+    (annotate(da).point(("energy", "$value"), (0.25, 3))
+                 .rule("wavelength", 7, id="wavelength"))
+    default, items, _ = _render(da)
+    assert items[0].points == ((0.25, 3),)
+    assert default.skipped[0].id == "wavelength"
+
+    _, items, _ = _render(da, x="$value")
+    assert items[0].points == ((3, 0.25),)
+
+    _, items, _ = _render(da, inferred_axes=("$value", "wavelength"))
+    assert [a.axis for a in items] == [1]
+
+    _, items, _ = _render(da, x="energy", inferred_axes=("$value", "wavelength"))
+    assert [a.axis for a in items] == [1]
+
+
+def test_unresolved_and_duplicate_bindings():
+    da = xr.DataArray(np.zeros((2, 2, 2)), dims=("a", "b", "c"))
+    annotate(da).rule("c", 1)
+    with pytest.raises(AnnotationError, match="provide distinct x= and y="):
+        _render(da)
+    with pytest.raises(AnnotationError, match="distinct"):
+        _render(da, x="c", y="c")
+    assert _render(da, x="c", y="b")[1][0].values == (1,)
+
+
+def test_decreasing_conversion_and_scientific_ellipse_rotation():
+    da = xr.DataArray(np.zeros((4, 5)), dims=("a", "b"))
+    (annotate(da)
+     .rectangle(("a", "b"), ((1, 2), (3, 4)), label="upper")
+     .band("a", (1, 3), label="middle")
+     .ellipse(("a", "b"), (2, 4), (3, 1), angle_deg=90, label="center"))
+    _, items, _ = _render(da, x=AxisBinding("b", lambda b: 2 * b),
+                          y=AxisBinding("a", lambda a: -a))
+    rect, band, ellipse = items
+    assert rect.points == ((4, -3), (8, -1))
+    assert rect.label.anchor == (8, -3)
+    assert band.values == (-3, -1)
+    assert band.label.anchor == (None, -2)
+    assert band.label.offset == (-4, 4)
+    assert len(ellipse.points) == 128
+    assert ellipse.points[0] == pytest.approx((14, -2))
+    assert ellipse.label.anchor == (8, -2)
+
+
+def test_dates_and_durations_are_converted_before_backend_encoding():
+    da = xr.DataArray(np.zeros((2, 2)), dims=("duration", "time"), coords={
+        "time": np.array(["1900-01-01", "1970-01-02"], dtype="datetime64[s]"),
+        "duration": np.array([4, 6], dtype="timedelta64[ms]"),
+    })
+    (annotate(da)
+     .point(("time", "duration"), ("1969-12-31T23:59:59.999999999Z", 0.005))
+     .rule("time", "1600-01-01T04:00:00+04:00"))
+
+    def encode(_axis, value, kind, _dtype):
+        if kind == "datetime":
+            return value.astype("datetime64[D]").astype("i8")
+        return value
+
+    def move(stamp):
+        if stamp.dtype == np.dtype("datetime64[ns]"):
+            assert stamp == np.datetime64(-1, "ns")
+            return stamp + np.timedelta64(1, "ns")
+        assert stamp == np.datetime64("1600-01-01", "us")
+        return 12
+
+    _, items, _ = _render(da, x=AxisBinding("time", move),
+                          y=AxisBinding("duration", lambda seconds: seconds * 1000), encode=encode)
+    assert items[0].points == ((0, 5),)
+    assert items[1].values == (12,)
+
+
+def test_skips_updates_and_detachment():
+    da = xr.DataArray(np.zeros((3, 4)), dims=("a", "b"))
+    (annotate(da).rule("a", 0, id="missing")
+                 .rule("b", 1, id="conversion")
+                 .rule("b", 2, label="valid",
+                       label_style={"color": "#B21000", "offset": [-2, 3], "font_size": 14}))
+    view = da.isel(a=0, drop=True)
+    ds = xr.Dataset({"signal": view})
+    layer, items, visibility = _render(
+        ds, variable="signal", x=AxisBinding("b", lambda value: 1 / (value - 1)),
+    )
+    assert [(s.index, s.id) for s in layer.skipped] == [(0, "missing"), (1, "conversion")]
+    assert "not displayed" in layer.skipped[0].reason
+    assert "conversion" in layer.skipped[1].reason
+    assert len(items) == 1
+    assert items[0].values == (1,)
+    assert items[0].label.color == "#B21000"
+    assert items[0].label.font_size == 14
+    assert items[0].label.offset == (-2, 3)
+    layer.set_visible(False)
+    layer.update(ds)
+    assert visibility[-1] == (tuple(items), False)
+    bad = view.copy()
+    bad.attrs[ATTR_NAME] = '{"version": 999, "annotations": []}'
+    with pytest.raises(AnnotationError):
+        layer.update(bad)
+    assert len(items) == 1
+    layer.remove()
+    layer.remove()
+    assert items == []
+    layer.update(view.drop_attrs())
+    assert layer.skipped == ()

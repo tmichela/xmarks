@@ -12,6 +12,7 @@ nav:
   - Tutorials:
       - Spectra and time series: tutorials/spectra.md
       - Images and regions of interest: tutorials/images.md
+      - Rendering annotations: tutorials/rendering.md
       - Datasets and persistence: tutorials/persistence.md
       - Editing and validating: tutorials/editing.md
   - Reference:
@@ -19,7 +20,7 @@ nav:
       - Annotation schema: reference/schema.md
       - Coordinate semantics: reference/coordinates.md
       - Styles and labels: reference/styles.md
-      - Rendering contract: reference/rendering.md
+      - Rendering adapters: reference/rendering.md
   - Development:
       - Contributing and testing: development/contributing.md
       - Roadmap: development/roadmap.md

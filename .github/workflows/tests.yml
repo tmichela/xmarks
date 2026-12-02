@@ -20,3 +20,36 @@ jobs:
       - name: Require HDF5 backends
         run: uv run --no-sync python -c "import h5py, h5netcdf"
       - run: uv run --no-sync python -m pytest -q
+
+  renderers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - python-version: "3.11"
+            bokeh: "3.9.2"
+            matplotlib: "3.10.0"
+            holoviews: "1.23.1"
+            hvplot: "0.12.2"
+          - python-version: "3.13"
+            bokeh: "3.10.2"
+            matplotlib: "3.11.2"
+            holoviews: "1.23.2"
+            hvplot: "0.13.0"
+    env:
+      MPLBACKEND: Agg
+      XMARKS_REQUIRE_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv venv
+      - run: >-
+          uv pip install '.[test,docs,bokeh,matplotlib,holoviews]'
+          'bokeh==${{ matrix.bokeh }}' 'matplotlib==${{ matrix.matplotlib }}'
+          'holoviews==${{ matrix.holoviews }}' 'hvplot==${{ matrix.hvplot }}'
+          'datashader==0.19.1' playwright
+      - run: uv run --no-sync python -m playwright install --with-deps chromium
+      - run: uv run --no-sync python -m pytest -q
+      - run: uv run --no-sync mkdocs build --strict

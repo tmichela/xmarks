@@ -1,14 +1,14 @@
 # Styles and labels
 
-Style fields are optional. The metadata writer validates and stores only supplied properties (the ellipse builder also stores `angle_deg`). Defaults below describe the intended rendering contract, not values inserted into JSON.
+Style fields are optional. The metadata writer validates and stores only supplied properties (the ellipse builder also stores `angle_deg`). The adapters apply the defaults below when the stored document omits a style value.
 
 ## Geometry styling
 
 All lengths in this table are CSS pixels, independent of data units. Colors are opaque six-digit sRGB hex strings (`#RRGGBB`); named colors, short hex and RGBA strings are not accepted. Alpha is separate.
 
-| Property | Allowed values | Proposed default |
+| Property | Allowed values | Default |
 | --- | --- | --- |
-| `stroke_color` | RGB hex | Theme accent |
+| `stroke_color` | RGB hex | `#0072B2` |
 | `stroke_width` | Finite number ≥ 0 | 1.5 px |
 | `stroke_dash` | `solid`, `dashed`, `dotted`, `dashdot` | `solid` |
 | `stroke_opacity` | Number in [0, 1] | 1 |
@@ -28,35 +28,35 @@ All lengths in this table are CSS pixels, independent of data units. Colors are 
 | `arrow` | Yes | No | `head_size` |
 | `text` | No | No | `label_style` only |
 
-A backend may not support every aesthetic combination exactly (for example dashed marker outlines). The schema accepts the combinations listed above; an adapter should document supported approximations. The meaning of the geometry must remain unchanged.
+Exact marker area, dash spacing and anti-aliasing can vary by backend. Cross markers use strokes without a filled interior.
 
 ## Labels
 
-Every geometry can have an optional nonempty `label`; `text` requires one. Render labels as literal text, never as HTML or executable markup. `label_style` is allowed only with a label.
+Every geometry can have an optional nonempty `label`; `text` requires one. Adapters display labels as literal plain text. `label_style` is allowed only with a label.
 
-| Label property | Allowed values | Proposed default |
+| Label property | Allowed values | Default |
 | --- | --- | --- |
-| `color` | RGB hex | Stroke color or theme foreground for standalone text |
+| `color` | RGB hex | Geometry stroke color, or `#222222` for standalone text |
 | `font_size` | Positive number, CSS pixels | 12 px |
-| `offset` | Pair of finite CSS pixel values | Renderer-defined offset appropriate to geometry |
+| `offset` | Pair of finite CSS pixel values | See the anchor and offset table below |
 
-Offsets are relative to the default anchor, positive to the right and **up**. A renderer using a downward-increasing screen coordinate must invert the second component. An explicit offset replaces, rather than adds to, the default offset.
+Offsets are relative to the default anchor, positive to the right and **up**. An explicit offset replaces the default offset.
 
 ### Label anchors
 
-| Geometry | Anchor |
-| --- | --- |
-| Rule | At the reference value, near the top edge (vertical) or right edge (horizontal) of the visible frame |
-| Band | Interval midpoint, near the corresponding frame edge |
-| Point | Marker position |
-| Segment / arrow | End position |
-| Rectangle | Upper corner in stored coordinates |
-| Ellipse | Center |
-| Polygon | First vertex |
-| Polyline | Last vertex |
-| Text | `at` position |
+| Geometry | Anchor | Default offset (CSS px) |
+| --- | --- | --- |
+| Rule | Reference value at the top edge (vertical) or right edge (horizontal) | Top `(4, -4)`, right `(-4, 4)` |
+| Band | Interval midpoint in stored units at the corresponding frame edge | Top `(4, -4)`, right `(-4, 4)` |
+| Point | Marker position | `(4, 4)` |
+| Segment / arrow | End position | `(4, 4)` |
+| Rectangle | Upper corner in stored coordinates | `(4, 4)` |
+| Ellipse | Center | `(4, 4)` |
+| Polygon | First vertex | `(4, 4)` |
+| Polyline | Last vertex | `(4, 4)` |
+| Text | `at` position | `(0, 0)` |
 
-Alignment, clipping, collision avoidance, and default offsets are renderer decisions. Labels stay above geometry. A label offset should not change on zooming because it is a screen-space quantity.
+Labels stay above geometry, and their screen-space offsets stay constant on zooming.
 
 ## Example
 
@@ -75,4 +75,4 @@ assert get_annotations(da)["annotations"][0]["style"]["stroke_width"] == 2
 
 ## Backend unit mapping
 
-Bokeh generally uses pixels for glyph sizes and line widths; font sizes may need an explicit CSS size string. Matplotlib uses points for many sizes, so 1 CSS pixel corresponds to 0.75 points under the conventional 96 CSS px/inch and 72 pt/inch mapping. Scatter marker areas are in points squared, not a diameter. Use a consistent marker shape and size convention and test at different DPI. Exact marker area, dash spacing and anti-aliasing are not guaranteed to match between backends.
+Bokeh uses pixels for glyph sizes and line widths. Matplotlib converts CSS pixels to points at `px × 0.75` for stroke width, marker size, arrowhead size, label offset and font size.

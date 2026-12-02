@@ -2,3 +2,4 @@ include README.md mkdocs.yml
 recursive-include docs *.md *.json *.svg
 recursive-include examples *.py *.json
 recursive-include tests *.py
+include src/xmarks/bokeh.ext.json src/xmarks/dist/xmarks.js

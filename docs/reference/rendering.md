@@ -1,65 +1,52 @@
-# Rendering contract (planned)
+# Rendering annotations
 
-The metadata package does not draw annotations. This page defines the proposed contract for future adapters for Panel/HoloViews/Bokeh and Matplotlib. The mappings below are implementation guidance, not tested integration guarantees.
+Use the Bokeh or Matplotlib adapter to add annotations to an existing scientific plot. For HoloViews, attach a hook to the final plot, including after rasterization or datashading.
 
-## Rendering pipeline
+## Installation
 
-1. Read and validate the metadata using `get_annotations` without coordinate checking if slicing may have removed axes.
-2. Resolve the actual displayed Cartesian axes and their data conversions. Match annotation references by name, including `$value` for a plotted measured quantity, not by axis label or array dimension order.
-3. For each annotation, resolve its coordinates to the current view. Skip valid annotations whose coordinates are absent, incompatible or not displayed. Report malformed metadata and unsupported versions explicitly; do not silently interpret them as v1.
-4. Draw the scientific plot, native or rasterized. Apply annotations separately as vector geometry in data coordinates. Render full-axis rules and bands relative to the visible plot frame along their other axis.
-5. Draw labels above the geometries, applying screen-space offsets from the [style reference](styles.md).
-6. On updates, replace or update the previous annotation layer without accumulating duplicate artists or renderers.
+The metadata API and `xmarks.renderers.AxisBinding` are available with the base installation. Install the extra for your plotting backend.
 
-## Behaviour
+| Integration | Install | Supported dependency |
+| --- | --- | --- |
+| Bokeh | `python -m pip install 'xmarks[bokeh]'` | Bokeh ≥3.9.2, <3.11 |
+| Matplotlib | `python -m pip install 'xmarks[matplotlib]'` | Matplotlib ≥3.10, <4 |
+| HoloViews | `python -m pip install 'xmarks[holoviews]'` | HoloViews ≥1.23.1, <1.24 with the supported Bokeh versions |
 
-| Requirement | Expected behaviour |
+Install the Matplotlib extra alongside the HoloViews extra to use the hook with HoloViews' Matplotlib backend. The [rendering tutorial](../tutorials/rendering.md) uses hvPlot to build HoloViews plots and Datashader for rasterization.
+
+## Bokeh and Matplotlib
+
+Import `render_annotations(plot, obj, *, variable=None, x=None, y=None)` from `xmarks.renderers.bokeh` or `xmarks.renderers.matplotlib`. Pass a Bokeh figure or a Matplotlib `Axes`, respectively. Pass the annotated DataArray as `obj`, or pass a Dataset with `variable="name"` to select an annotated data variable.
+
+Both adapters return an `AnnotationLayer`. Keep the handle to control the layer independently of the scientific plot. Import `AnnotationLayer` and `SkippedAnnotation` from `xmarks.renderers` for type annotations.
+
+Bokeh supports Canvas, SVG, and WebGL figures. Annotation lines and markers use Bokeh's vector drawing paths even when scientific glyphs use WebGL. In notebooks, import `xmarks.renderers.bokeh` before initializing Bokeh or Panel notebook resources so their loader includes the bundled glyph models.
+
+| Member | Behavior |
 | --- | --- |
-| Autoscaling | Annotation extents do not change the scientific data ranges. |
-| Zoom and pan | Geometry remains attached to data coordinates; rules/bands span the new visible frame. |
-| Axis swapping and reversal | Transform the annotation geometry with the displayed axes, without changing stored metadata. |
-| Rasterization | Rasterize data only; keep annotations vector-based. |
-| Drawing order | Later annotation geometries above earlier ones; labels above geometry. |
-| Missing axes | Skip affected annotations, leaving their stored metadata intact. |
-| Slices | Display an annotation in every compatible slice in v1. |
-| Nonlinear axes | Apply the same transformations as the data; document any approximation or unsupported geometry. |
-| Styling | Apply supported styles and defaults, documenting backend-specific approximations. |
-| Labels | Literal text, not HTML or arbitrary executable code. |
+| `layer.update(new_obj)` | Rebuilds the layer from new metadata while retaining the explicit axis bindings, Dataset variable selection and visibility. Invalid metadata raises and leaves the previous layer attached. |
+| `layer.set_visible(False)` / `layer.set_visible(True)` | Hides or shows the owned geometry and labels. |
+| `layer.remove()` | Detaches the owned geometry and labels. Repeated removal is safe. |
+| `layer.skipped` | Diagnostics for annotations that could not be displayed. Each entry has a zero-based document `index`, annotation `type`, optional `id` and `reason`. |
 
-## Backend mapping
+## Displayed axes
 
-| Type | HoloViews elements or hook | Bokeh | Matplotlib |
-| --- | --- | --- | --- |
-| `rule` | `VLine` / `HLine` | `Span` | `axvline` / `axhline` |
-| `band` | `VSpan` / `HSpan` | `BoxAnnotation` | `axvspan` / `axhspan` |
-| `point` | `Points` | `scatter` | `scatter` or `Line2D` |
-| `segment` | `Segments` | `segment` | `Line2D` |
-| `arrow` | Backend hook | `Arrow` | `FancyArrowPatch` |
-| `rectangle` | `Rectangles` | `BoxAnnotation` or `quad` | `Rectangle` |
-| `ellipse` | `Ellipse` / `Polygons` | Ellipse glyph or polygon | `Ellipse` or polygon |
-| `polygon` | `Polygons` | `patch` / `PolyAnnotation` | `Polygon` |
-| `polyline` | `Path` | `line` | `Line2D` |
-| `text` / labels | `Text` / `Labels` or hook | `Label` | `annotate` |
+The adapters use explicit `x` and `y` bindings first, followed by reliable dimension names from a plotting integration. The defaults for a one-dimensional variable are its dimension on x and `$value` on y. For a two-dimensional variable, the last dimension goes on x and the first goes on y. If a single explicit binding uses the other axis's default reference, the remaining default reference moves to the other axis. Supply explicit references for custom layouts or when there is no unambiguous default. Axis titles and sampled values play no part in choosing a mapping.
 
-HoloViews' plot hooks allow access to the underlying Bokeh figure. A hook is a promising first integration because it can add annotations after the normal HoloViews range and rasterization logic. A plain HoloViews overlay is also possible, but adding elements may change ranges or be included in rasterization operations unless handled carefully. Panel can display the resulting HoloViews/Bokeh object through its normal integration.
+Each binding can be a coordinate name, `"$value"` for the variable's measured values, or `AxisBinding(reference, convert=None)` from `xmarks.renderers`. Use a converter when your scientific plot transforms the source coordinates. It receives ordinary numbers for numeric coordinates and implicit indices, seconds for durations, and UTC NumPy datetime scalars for datetime coordinates. Return a finite number in the plotted units or a datetime scalar.
 
-### Bokeh and HoloViews implementation notes
+Native Bokeh datetime coordinates use milliseconds from the Unix epoch. Matplotlib uses the datetime converter already installed on the axis. Plot your datetime data before attaching annotations. The default duration units are milliseconds in Bokeh and the xarray coordinate's dtype ticks in Matplotlib. When you plot durations as numbers in another unit, use an explicit converter. For example, use `AxisBinding("delay", convert=lambda seconds: seconds * 1e9)` when the plotted numbers are nanoseconds. See the [delay example](../tutorials/spectra.md#relative-delays) and [coordinate semantics](coordinates.md).
 
-- Resolve x/y names and any datetime or timedelta display conversion from the actual plot configuration, not from assumptions about `kdims`/`vdims` alone.
-- If glyphs affect `DataRange1d`, restrict range computation to scientific renderers or otherwise explicitly exclude annotation glyphs. Do not disable normal data autoscaling as a shortcut.
-- Use frame-relative anchors (or supported callbacks for older Bokeh versions) for rule and band labels. Verify them on zoom, resize and inversion.
-- Preserve geometry order across Bokeh render levels. An annotation level and a glyph level do not automatically interleave in document order; use a consistent layer strategy and test mixed geometries.
-- Track owned models per plot and remove/update only those models during dynamic updates. Never remove unrelated overlays.
-- Approximate rotated ellipses with sampled data-space vertices when the native glyph rotation does not preserve the intended geometry under axis transformations.
+## HoloViews and Panel
 
-### Matplotlib implementation notes
+Import `annotation_hook(obj, *, variable=None, x=None, y=None, source_for_frame=None)` from `xmarks.renderers.holoviews`. Attach it with `.opts(hooks=[annotation_hook(obj)])` on the final HoloViews plot. It uses the plotted dimensions and effective axis orientation, then delegates to the live Bokeh or Matplotlib adapter. Panel can display the resulting HoloViews plot through its normal pane.
 
-- Use blended data/axes transforms for full-frame rules, bands and their labels. Ordinary points and shapes use data coordinates.
-- Preserve the plot's data limits and autoscale state, including subsequent autoscale calls; restoring only the displayed limits may not be sufficient if artists altered `dataLim`.
-- Map CSS pixels to points (see [styles](styles.md)) and use explicit `zorder` for the geometry and label layers.
-- Disable mathematical or TeX interpretation for literal labels where appropriate; do not evaluate label strings.
-- Test headless rendering with the Agg backend and export to SVG/PDF.
+On each frame the hook uses the linked xarray source when available. If a frame lacks a usable source link, the hook uses the supplied `source_for_frame(plot, element)` callback or falls back to the original object when there is no callback. A callback result of `None` clears the annotation layer for that frame. Use the hook with a stable Cartesian plot target, including a dynamic plot whose frames replace the data in that target.
 
-## Suggested adapter API (not implemented)
+## Drawing behavior
 
-The eventual API should allow consumers to pass an existing figure plus explicit axis references. For example, `render_annotations(figure, data, x="energy", y="$value")`. It should be possible to update and remove only annotation artists, expose diagnostics for skipped annotations, and leave the core package free of plotting dependencies. See the [roadmap](../development/roadmap.md) for milestones and acceptance tests.
+- Annotations follow zoom, pan and axis reversal. Rules and bands span the visible frame along their unrestricted axis.
+- Data ranges come from scientific plot data, including on subsequent autoscale calls. Annotation geometry and labels are drawn separately from rasterized scientific data.
+- Geometry follows document order, with later geometry drawn on top. Labels are drawn above geometry. See [styles and labels](styles.md) for CSS pixel units, label anchors and offsets.
+- A valid annotation with a missing axis, incompatible coordinate or failing conversion is skipped and reported. Malformed metadata and unsupported versions raise a validation error. In v1, a mark is eligible for every compatible slice of its owner.
+- On log axes, an annotation with geometry outside the positive domain is skipped. Segments between transformed vertices are straight chords in display space. Ellipses are sampled in the original scientific coordinate plane before the adapter swaps axes or applies conversions.

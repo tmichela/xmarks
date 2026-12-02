@@ -76,4 +76,4 @@ If you do not want to alter the original metadata, call `da.copy()` first. For l
 
 ## Next
 
-Explore [spectra](tutorials/spectra.md), [images](tutorials/images.md), and [persistence](tutorials/persistence.md). The [API reference](reference/api.md) lists every public function and annotation method. The package does not draw the overlays yet; see the [roadmap](development/roadmap.md).
+Explore [spectra](tutorials/spectra.md), [images](tutorials/images.md), and [persistence](tutorials/persistence.md). The [API reference](reference/api.md) lists every public function and annotation method. To display the annotations, follow the [rendering tutorial](tutorials/rendering.md).

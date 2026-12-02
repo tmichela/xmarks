@@ -31,7 +31,7 @@ assert len(get_annotations(image)["annotations"]) == 9
 
 ![Illustrative detector image with a center marker, ellipse, rectangular ROI and mask](../assets/image.svg)
 
-*Illustration of selected annotations. The package only stores metadata.*
+*Diagram of selected regions and markers. See the [rendered gallery](rendering.md#gallery) for all ten primitives.*
 
 ## Physical detector coordinates
 
