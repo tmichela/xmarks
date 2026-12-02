@@ -41,7 +41,7 @@ Native Bokeh datetime coordinates use milliseconds from the Unix epoch. Matplotl
 
 Import `annotation_hook(obj, *, variable=None, x=None, y=None, source_for_frame=None)` from `xmarks.renderers.holoviews`. Attach it with `.opts(hooks=[annotation_hook(obj)])` on the final HoloViews plot. It uses the plotted dimensions and effective axis orientation, then delegates to the live Bokeh or Matplotlib adapter. Panel can display the resulting HoloViews plot through its normal pane.
 
-On each frame the hook uses the linked xarray source when available. If a frame lacks a usable source link, the hook uses the supplied `source_for_frame(plot, element)` callback or falls back to the original object when there is no callback. A callback result of `None` clears the annotation layer for that frame. Use the hook with a stable Cartesian plot target, including a dynamic plot whose frames replace the data in that target.
+Supply `source_for_frame(plot, element)` when the caller should choose the annotation source. The hook calls it for every rendered frame, even when the element has linked xarray data. Return the annotated DataArray or Dataset to use for that frame, or return `None` to clear the layer. Without a callback, the hook uses the linked xarray source when available and falls back to the original object. Use the hook with a stable Cartesian plot target, including a dynamic plot whose frames replace the data in that target.
 
 ## Drawing behavior
 

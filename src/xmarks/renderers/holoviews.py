@@ -59,21 +59,22 @@ def annotation_hook(
 ) -> Callable[[object, object], None]:
     """Return a hook for ``.opts(hooks=[...])`` on the final HoloViews object.
 
-    Attach the hook after rasterization or datashading. The current frame's
-    linked xarray data supplies annotations when available. Otherwise,
-    ``source_for_frame(plot, element)`` can provide the current DataArray or
-    Dataset, or return None for an unannotated frame. If no callback is set,
-    the hook falls back to ``obj``. Use ``variable`` to select a Dataset data
+    Attach the hook after rasterization or datashading. When supplied,
+    ``source_for_frame(plot, element)`` selects the DataArray or Dataset on
+    every hook invocation, including frames with linked xarray data. Return
+    None to clear the layer for that frame. Without a callback, the hook uses
+    the current frame's linked xarray data when available and falls back to
+    ``obj``. Use ``variable`` to select a Dataset data
     variable when it cannot be inferred. Explicit ``x`` and
     ``y`` bindings refer to the displayed axes, including after axis swapping.
     """
     def render_frame(plot, element, previous):
-        source = _linked_source(element, variable)
+        source = _linked_source(element, variable) if source_for_frame is None else None
         if source is None:
-            fallback = obj if source_for_frame is None else source_for_frame(plot, element)
-            source = _data_array(fallback, variable, element.vdims)
-            if fallback is not None and source is None:
-                source = target(fallback, variable)
+            owner = obj if source_for_frame is None else source_for_frame(plot, element)
+            source = _data_array(owner, variable, element.vdims)
+            if owner is not None and source is None:
+                source = target(owner, variable)
         if source is None:
             return None
 

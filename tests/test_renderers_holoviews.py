@@ -93,24 +93,23 @@ def test_native_curve_uses_dimension_names_and_swapped_display_axes(backend, ren
         assert (signal.dimension, signal.location) == ("height", 15)
 
 
-def test_dynamic_frames_reuse_layer_and_clear_when_callback_returns_none(backend, render_calls):
+def test_frame_callback_overrides_linked_source_and_can_clear_layer(backend, render_calls):
     calls, layers = render_calls
     sources = [_curve(2), _curve(3), None]
-    fallback_sources = [None, sources[1].to_dataset().assign(spare=sources[1] * 2), None]
-    fallback = Mock(side_effect=lambda plot, element: fallback_sources[plot.current_key[0]])
-    hook = annotation_hook(sources[0], variable="signal", source_for_frame=fallback)
+    selected = [sources[0], sources[1].to_dataset().assign(spare=sources[1] * 2), None]
+    resolve = Mock(side_effect=lambda plot, element: selected[plot.current_key[0]])
+    fallback = _curve(1)
+    hook = annotation_hook(fallback, variable="signal", source_for_frame=resolve)
 
-    def frame(index):
-        if index == 0:
-            return hv.Curve(sources[0])
-        return hv.Curve(([1, 2, 3], [10, 20, 30]), kdims=["energy"], vdims=["signal"])
-
-    dynamic = hv.DynamicMap(frame, kdims=["index"]).redim.values(index=[0, 1, 2])
+    dynamic = hv.DynamicMap(
+        lambda index: hv.Curve(_curve(1)), kdims=["index"],
+    ).redim.values(index=[0, 1, 2])
     dynamic = dynamic.opts(hooks=[hook], backend=backend)
     plot = hv.renderer(backend).get_plot(dynamic)
     native = _native_plot(plot, backend)
     calls.assert_called_once()
-    fallback.assert_not_called()
+    resolve.assert_called()
+    xr.testing.assert_identical(calls.call_args.args[1], sources[0])
     first = layers[0]
 
     plot.update((1,))
@@ -201,8 +200,7 @@ def test_final_dynamic_raster_keeps_current_linked_source(backend, render_calls,
         lambda index: hv.Curve(sources[index]), kdims=["index"],
     ).redim.values(index=[0, 1])
     raster = getattr(datashader, operation)(dynamic, width=12, height=10)
-    fallback = Mock(return_value=None)
-    hooked = raster.opts(hooks=[annotation_hook(sources[0], source_for_frame=fallback)], backend=backend)
+    hooked = raster.opts(hooks=[annotation_hook(sources[0])], backend=backend)
     plot = hv.renderer(backend).get_plot(hooked)
     assert isinstance(plot.current_frame, hv.RGB if operation == "datashade" else hv.Image)
     assert calls.call_args.kwargs["inferred_axes"] == ("energy", "$value")
@@ -210,7 +208,6 @@ def test_final_dynamic_raster_keeps_current_linked_source(backend, render_calls,
     hook_layer = layers[0]
     plot.update((1,))
 
-    fallback.assert_not_called()
     assert layers == [hook_layer]
     source = hook_layer.update.call_args.args[0]
     assert source.slice_index.item() == 1
