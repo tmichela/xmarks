@@ -33,11 +33,13 @@ Bokeh supports Canvas, SVG, and WebGL figures. Annotation lines and markers use 
 
 The adapters use explicit `x` and `y` bindings first, followed by reliable dimension names from a plotting integration. The defaults for a one-dimensional variable are its dimension on x and `$value` on y. For a two-dimensional variable, the last dimension goes on x and the first goes on y. If a single explicit binding uses the other axis's default reference, the remaining default reference moves to the other axis. Supply explicit references for custom layouts or when there is no unambiguous default. Axis titles and sampled values play no part in choosing a mapping.
 
-Each binding can be a coordinate name, `"$value"` for the variable's measured values, or `AxisBinding(reference, convert=None)` from `xmarks.renderers`. Use a converter when your scientific plot transforms the source coordinates. It receives numbers for numeric coordinates and implicit indices, seconds for durations, and UTC NumPy datetime scalars for datetime coordinates. Band midpoints and ellipse samples near large integer origins can be `fractions.Fraction` values so that subtracting the origin preserves sub-unit offsets. Return a finite number in the plotted units or a datetime scalar.
+Each binding can be a coordinate name, `"$value"` for the variable's measured values, or `AxisBinding(reference, convert=None)` from `xmarks.renderers`. Use a converter when your scientific plot transforms the source coordinates. It receives numbers for numeric coordinates and implicit indices, seconds for durations, and UTC NumPy datetime scalars for datetime coordinates. A band midpoint or an ellipse sample can be a `fractions.Fraction` when adding the offset to an integer origin would lose precision. Subtract the origin before converting to float to retain that offset. Return a finite number in the plotted units or a datetime scalar.
 
 Native Bokeh datetime coordinates use milliseconds from the Unix epoch. Matplotlib uses the datetime converter already installed on the axis. Plot your datetime data before attaching annotations. The default duration units are milliseconds in Bokeh and the xarray coordinate's dtype ticks in Matplotlib. When you plot durations as numbers in another unit, use an explicit converter. For example, use `AxisBinding("delay", convert=lambda seconds: seconds * 1e9)` when the plotted numbers are nanoseconds. See the [delay example](../tutorials/spectra.md#relative-delays) and [coordinate semantics](coordinates.md).
 
 Plot Bokeh time data before attaching annotations. Bokeh floors NumPy datetime and timedelta arrays to whole microseconds. A Python list of NumPy datetime or timedelta scalars retains sub-microsecond precision. The adapter recognizes both encodings in a glyph's `x` and `y` columns. It uses array precision when the range contains both encodings or has no identifiable time column. For a duration axis, an explicit `AxisBinding("delay", convert=lambda seconds: seconds * 1000)` selects floating-point milliseconds in those cases.
+
+Bokeh uses local wall time for Python `datetime` values in a list or tuple. If a glyph column contains one with a nonzero UTC offset, the adapter records a skip for datetime annotations on that axis. Convert those values with `value.astimezone(datetime.UTC)` before plotting, or update the column and call `layer.update(obj)`.
 
 ## HoloViews and Panel
 
@@ -47,7 +49,9 @@ Supply `source_for_frame(plot, element)` when the caller should choose the annot
 
 On Bokeh overlays with `multi_y=True`, attach the hook to the curve whose range the annotations should follow. The hook supports named subplot ranges. HoloViews reports a warning for custom coordinate mappings such as `subcoordinate_y=True`.
 
-For Dataset-backed curves, the hook uses the plotted value dimension to select the annotated variable, including when hvPlot adds hover columns. In a dynamic overlay, the curve's annotations disappear when a frame omits that curve and return when it reappears.
+For a hook on the entire overlay, an axis can be inferred when the active subplots agree on its dimension. If they disagree, or HoloViews reports a missing or compound dimension, marks that need that axis are skipped. Supply an explicit binding to map that coordinate to the displayed axis.
+
+For Dataset-backed curves and scatter plots, the hook uses the plotted value dimension to select the annotated variable, including when hvPlot adds hover columns. In a dynamic overlay, the curve's annotations disappear when a frame omits that curve and return when it reappears. With a Bokeh legend's `click_policy="hide"`, hiding or showing a curve also hides or shows its rules and labels in standalone HTML.
 
 ## Drawing behavior
 

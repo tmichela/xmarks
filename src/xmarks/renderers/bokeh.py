@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from functools import cache
 
 import numpy as np
 from bokeh.models import (
@@ -11,6 +13,7 @@ from bokeh.models import (
     BoxAnnotation,
     CategoricalScale,
     ColumnDataSource,
+    CustomJS,
     FactorRange,
     Glyph,
     GlyphRenderer,
@@ -28,7 +31,8 @@ from bokeh.models import (
     Segment,
     Span,
 )
-from bokeh.util.serialization import convert_datetime_type
+from bokeh.util.dependencies import uses_pandas
+from bokeh.util.serialization import convert_datetime_array, convert_datetime_type
 
 from .. import AnnotationError
 from ..api import XarrayObject
@@ -52,7 +56,7 @@ class CanvasScatter(Scatter):
     __view_module__ = "xmarks"
 
 
-def _scalar_time_axis(plot: Plot, axis: int, range_name: str, kind: str) -> bool:
+def _time_encoding(plot: Plot, axis: int, range_name: str, kind: str) -> str:
     """Check the wire encoding of direct coordinate fields on the selected range."""
     coord = ("x", "y")[axis]
     if kind == "datetime":
@@ -60,6 +64,7 @@ def _scalar_time_axis(plot: Plot, axis: int, range_name: str, kind: str) -> bool
     else:
         array_kind, scalar_types = "m", (np.timedelta64, timedelta)
     has_scalar_sequence = False
+    has_array = False
     for renderer in plot.renderers:
         if not isinstance(renderer, GlyphRenderer) or getattr(renderer, f"{coord}_range_name") != range_name:
             continue
@@ -70,42 +75,65 @@ def _scalar_time_axis(plot: Plot, axis: int, range_name: str, kind: str) -> bool
         column = renderer.data_source.data.get(field)
         dtype_kind = getattr(getattr(column, "dtype", None), "kind", None)
         if dtype_kind == array_kind:
-            # Use native ndarray precision on ranges with mixed encodings.
-            return False
+            has_array = True
+            continue
         if isinstance(column, (list, tuple)) or (isinstance(column, np.ndarray) and dtype_kind == "O"):
-            # Bokeh also converts object arrays starting with a Python date to datetime64[us].
-            if kind == "datetime" and dtype_kind == "O" and len(column) and isinstance(column[0], date):
-                return False
+            # Bokeh tries to cast an object array to dates before encoding its
+            # individual scalars. A heterogeneous column can fail that cast.
+            if kind == "datetime" and dtype_kind == "O" and convert_datetime_array(column).dtype.kind != "O":
+                has_array = True
+                continue
+            # Bokeh drops offsets on Python datetime scalars. Its separate
+            # pandas Timestamp encoder preserves the instant.
+            if kind == "datetime" and any(
+                isinstance(v, datetime) and v.tzinfo is not None and v.utcoffset() and not uses_pandas(v)
+                for v in column
+            ):
+                return "wall_time"
             sample = next((v for v in column if v is not None), None)
             if isinstance(sample, scalar_types):
                 has_scalar_sequence = True
-    return has_scalar_sequence
+    return "scalar" if has_scalar_sequence and not has_array else "array"
 
 
-def _encode(plot: Plot, axis: int, range_name: str, value: _common.BackendScalar, kind: str) -> float:
-    if range_name == "default":
-        scale, range_ = (plot.x_scale, plot.x_range) if axis == 0 else (plot.y_scale, plot.y_range)
-    elif axis == 0:
-        scale = plot.extra_x_scales.get(range_name, plot.x_scale)
-        range_ = plot.extra_x_ranges.get(range_name, plot.x_range)
-    else:
-        scale = plot.extra_y_scales.get(range_name, plot.y_scale)
-        range_ = plot.extra_y_ranges.get(range_name, plot.y_range)
-    if isinstance(scale, CategoricalScale) or isinstance(range_, FactorRange):
-        raise AnnotationError("Bokeh categorical axes are unsupported")
-    if kind == "datetime":
-        if _scalar_time_axis(plot, axis, range_name, kind):
-            value = convert_datetime_type(value)
+def _make_encoder(plot: Plot, range_names: tuple[str, str]) -> _common.Encoder:
+    # Inspect potentially mixed columns once per axis and layer update.
+    @cache
+    def time_encoding(axis: int, kind: str) -> str:
+        return _time_encoding(plot, axis, range_names[axis], kind)
+
+    def encode(axis: int, value: _common.BackendScalar, kind: str, _dtype: np.dtype) -> float:
+        range_name = range_names[axis]
+        if range_name == "default":
+            scale, range_ = (plot.x_scale, plot.x_range) if axis == 0 else (plot.y_scale, plot.y_range)
+        elif axis == 0:
+            scale = plot.extra_x_scales.get(range_name, plot.x_scale)
+            range_ = plot.extra_x_ranges.get(range_name, plot.x_range)
         else:
-            value = value.astype("datetime64[us]").astype(np.int64) / 1000
-    elif kind == "duration":
-        microseconds = value * 1_000_000
-        if microseconds.denominator != 1 and not _scalar_time_axis(plot, axis, range_name, kind):
-            microseconds = math.floor(microseconds)
-        value = microseconds / 1000
-    if isinstance(scale, LogScale) and value <= 0:
-        raise AnnotationError("Bokeh log axes require positive coordinates")
-    return float(value)
+            scale = plot.extra_y_scales.get(range_name, plot.y_scale)
+            range_ = plot.extra_y_ranges.get(range_name, plot.y_range)
+        if isinstance(scale, CategoricalScale) or isinstance(range_, FactorRange):
+            raise AnnotationError("Bokeh categorical axes are unsupported")
+        if kind == "datetime":
+            encoding = time_encoding(axis, kind)
+            if encoding == "wall_time":
+                raise AnnotationError(
+                    "Bokeh retains wall time in Python datetime sequences. Normalize the glyph column to UTC."
+                )
+            if encoding == "scalar":
+                value = convert_datetime_type(value)
+            else:
+                value = value.astype("datetime64[us]").astype(np.int64) / 1000
+        elif kind == "duration":
+            microseconds = value * 1_000_000
+            if microseconds.denominator != 1 and time_encoding(axis, kind) == "array":
+                microseconds = math.floor(microseconds)
+            value = microseconds / 1000
+        if isinstance(scale, LogScale) and value <= 0:
+            raise AnnotationError("Bokeh log axes require positive coordinates")
+        return float(value)
+
+    return encode
 
 
 def _glyph(model: Glyph, **columns) -> GlyphRenderer:
@@ -157,7 +185,8 @@ def _label(label: _common.ResolvedLabel) -> Label:
         x=Node.frame.right if x is None else x,
         y=Node.frame.top if y is None else y,
         x_offset=label.offset[0], y_offset=label.offset[1],
-        text=PlainText(text=label.text), text_color=label.color, text_font_size=f"{label.font_size}px",
+        text=PlainText(text=label.text), text_color=label.color,
+        text_font_size=f"{Decimal(str(label.font_size)):f}px",
         text_align="right" if x is None else "left",
         text_baseline="top" if y is None else "bottom",
     )
@@ -205,17 +234,33 @@ def render_annotations(
 def _render_annotations(
     plot: Plot, obj: XarrayObject, *, variable: str | None = None,
     x: str | AxisBinding | None = None, y: str | AxisBinding | None = None,
-    inferred_axes: tuple[str | None, str | None] = (None, None),
+    inferred_axes: tuple[str | None, str | None] | None = None,
     range_names: tuple[str, str] = ("default", "default"),
+    visible_with: GlyphRenderer | None = None,
 ) -> AnnotationLayer:
     if not isinstance(plot, Plot) or isinstance(plot, GMapPlot):
         raise AnnotationError("Bokeh rendering requires a Cartesian plot")
 
-    def encode(axis: int, value: _common.BackendScalar, kind: str, _dtype: np.dtype) -> float:
-        return _encode(plot, axis, range_names[axis], value, kind)
+    # A standalone legend toggles its curve entirely in BokehJS.
+    callback = None if visible_with is None else CustomJS(
+        code="for (const child of children) child.visible = cb_obj.visible",
+    )
+
+    def replace(old, new):
+        _replace(plot, old, new)
+        if callback is None:
+            return
+        callback.args = {"children": new[0].renderers if new else []}
+        if new and not old:
+            visible_with.js_on_change("visible", callback)
+        elif old and not new:
+            callbacks = visible_with.js_property_callbacks
+            remaining = [c for c in callbacks.get("change:visible", []) if c is not callback]
+            callbacks["change:visible"] = remaining
 
     return _common.create_layer(
-        obj, variable=variable, x=x, y=y, inferred_axes=inferred_axes, encode=encode,
+        obj, variable=variable, x=x, y=y, inferred_axes=inferred_axes,
+        make_encoder=lambda: _make_encoder(plot, range_names),
         build=lambda resolved: _build(resolved, range_names),
-        replace=lambda old, new: _replace(plot, old, new), set_visible=_set_visible,
+        replace=replace, set_visible=_set_visible,
     )

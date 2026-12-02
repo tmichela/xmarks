@@ -156,15 +156,95 @@ def test_linked_multivariable_frames_use_plotted_variable(backend, render_calls)
     xr.testing.assert_identical(layers[0].update.call_args.args[0], sources[1])
 
 
-def test_hvplot_curve_selects_displayed_variable_with_hover_columns(backend, render_calls):
+@pytest.mark.parametrize("kind", ["line", "scatter"])
+def test_hvplot_selects_displayed_variable_with_hover_columns(backend, render_calls, kind):
     pytest.importorskip("hvplot.xarray")
     calls, _ = render_calls
     dataset = _curve(2).to_dataset().assign(extra=_curve(3))
-    curve = dataset.hvplot.line(x="energy", y="signal", hover_cols=["extra"])
-    assert [dim.name for dim in curve.vdims] == ["signal", "extra"]
-    hv.renderer(backend).get_plot(curve.opts(hooks=[annotation_hook(dataset)], backend=backend))
+    element = dataset.hvplot(x="energy", y="signal", kind=kind, hover_cols=["extra"])
+    assert [dim.name for dim in element.vdims] == ["signal", "extra"]
+    hv.renderer(backend).get_plot(element.opts(hooks=[annotation_hook(dataset)], backend=backend))
     calls.assert_called_once()
     xr.testing.assert_identical(calls.call_args.args[1], dataset["signal"])
+
+
+def _assert_rule_positions(native, backend, expected):
+    if backend == "bokeh":
+        group, = _bokeh_layers(native)
+        positions = [("x" if rule.dimension == "height" else "y", rule.location)
+                     for rule in group.renderers]
+    else:
+        group, = native.artists
+        positions = []
+        for rule in group.get_children():
+            if rule.get_xdata()[0] == rule.get_xdata()[1]:
+                positions.append(("x", rule.get_xdata()[0]))
+            else:
+                positions.append(("y", rule.get_ydata()[0]))
+    assert positions == expected
+
+
+@pytest.mark.parametrize("invert", [False, True])
+def test_hvplot_multiseries_hook_uses_agreeing_subplot_axes(backend, render_calls, invert):
+    pytest.importorskip("hvplot.xarray")
+    _, layers = render_calls
+    dataset = _curve().to_dataset().assign(extra=_curve(3))
+    overlay = dataset.hvplot.line(x="energy", y=["signal", "extra"])
+    hook = annotation_hook(dataset, variable="signal")
+    plot = hv.renderer(backend).get_plot(overlay.opts(invert_axes=invert, hooks=[hook], backend=backend))
+
+    skipped, = layers[0].skipped
+    assert "'$value' is not displayed" in skipped.reason
+    _assert_rule_positions(_native_plot(plot, backend), backend, [("y" if invert else "x", 200)])
+
+
+def test_spikes_constant_height_requires_explicit_height_binding(backend, render_calls):
+    _, layers = render_calls
+    source = _curve()
+    spikes = hv.Spikes(source).opts(spike_length=1, backend=backend)
+    plot = hv.renderer(backend).get_plot(spikes.opts(hooks=[annotation_hook(source)], backend=backend))
+    skipped, = layers[0].skipped
+    assert "'$value' is not displayed" in skipped.reason
+    _assert_rule_positions(_native_plot(plot, backend), backend, [("x", 200)])
+
+    hook = annotation_hook(source, y=AxisBinding("$value", lambda value: value / 30))
+    explicit = hv.renderer(backend).get_plot(spikes.opts(hooks=[hook], backend=backend))
+    assert layers[-1].skipped == ()
+    _assert_rule_positions(_native_plot(explicit, backend), backend, [("x", 200), ("y", 0.5)])
+
+
+def test_batched_overlay_draws_one_layer_using_its_member_axes():
+    pytest.importorskip("bokeh")
+    hv.extension("bokeh")
+    source = _curve()
+    overlay = hv.NdOverlay({1: hv.Curve(source), 2: hv.Curve(source + 1)}, kdims="group")
+    hook = annotation_hook(source)
+    plot = hv.renderer("bokeh").get_plot(overlay.opts(batched=True, show_legend=False, hooks=[hook]))
+    assert plot.batched
+    _assert_rule_positions(plot.state, "bokeh", [("x", 200), ("y", 15)])
+
+
+def test_final_overlay_axes_follow_members_in_the_current_frame(backend):
+    source = _curve()
+    a = hv.Curve(source, label="A")
+    b = hv.Curve(source.rename("other"), label="B")
+    dynamic = hv.DynamicMap(lambda k: hv.Overlay([a] if k else [a, b]), kdims="k").redim.values(k=[0, 1])
+    plot = hv.renderer(backend).get_plot(dynamic.opts(hooks=[annotation_hook(source)], backend=backend))
+    native = _native_plot(plot, backend)
+    _assert_rule_positions(native, backend, [("x", 200)])
+    plot.update((1,))
+    _assert_rule_positions(native, backend, [("x", 200), ("y", 15)])
+    plot.update((0,))
+    _assert_rule_positions(native, backend, [("x", 200)])
+
+
+def test_matplotlib_compound_bar_axis_skips_category_rule():
+    pytest.importorskip("matplotlib")
+    hv.extension("matplotlib")
+    source = _curve(dim="category").assign_coords(category=[100, 200, 300])
+    bars = hv.Bars([(100, "a", 10), (200, "a", 20), (300, "a", 30)], ["category", "group"], "signal")
+    plot = hv.renderer("matplotlib").get_plot(bars.opts(hooks=[annotation_hook(source)], backend="matplotlib"))
+    _assert_rule_positions(_native_plot(plot, "matplotlib"), "matplotlib", [("y", 15)])
 
 
 def test_overlay_hides_and_restores_only_the_missing_curves_annotations(backend):

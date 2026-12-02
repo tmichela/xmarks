@@ -12,7 +12,7 @@ from xmarks.renderers import AxisBinding
 from xmarks.renderers._common import create_layer
 
 
-def _render(obj, *, x=None, y=None, variable=None, inferred_axes=(None, None), encode=None):
+def _render(obj, *, x=None, y=None, variable=None, inferred_axes=None, encode=None):
     """Treat resolved annotations as the owned models for backend-neutral tests."""
     attached = []
     visibility = []
@@ -23,7 +23,7 @@ def _render(obj, *, x=None, y=None, variable=None, inferred_axes=(None, None), e
 
     layer = create_layer(
         obj, x=x, y=y, variable=variable, inferred_axes=inferred_axes,
-        encode=encode or (lambda _axis, value, _kind, _dtype: value),
+        make_encoder=lambda: encode or (lambda _axis, value, _kind, _dtype: value),
         build=tuple, replace=replace,
         set_visible=lambda owned, visible: visibility.append((owned, visible)),
     )
@@ -146,6 +146,30 @@ def test_ellipse_preserves_offsets_through_conversion_and_skips_a_flat_projectio
     assert items == []
     assert len(layer.skipped) == 1
     assert "zero area in plotted coordinates" in layer.skipped[0].reason
+
+
+def test_ellipse_radius_below_float_spacing_survives_origin_subtraction():
+    origin = 1_700_000_000
+    da = xr.DataArray([1], dims="x")
+    annotate(da).ellipse(("x", "$value"), (origin, 0), (1e-8, 1), label="center")
+    layer, items, _ = _render(da, x=AxisBinding("x", lambda x: (x - origin) * 1e9))
+
+    assert layer.skipped == ()
+    ellipse, = items
+    assert ellipse.label.anchor == (0, 0)
+    angles = np.arange(128) * np.pi / 64
+    expected = np.column_stack((10 * np.cos(angles), np.sin(angles)))
+    np.testing.assert_allclose(ellipse.points, expected, atol=1e-14)
+
+
+def test_ellipse_accepts_float_only_axis_converters():
+    da = xr.DataArray([1], dims="x")
+    annotate(da).ellipse(("x", "$value"), (10, 0), (1, 1))
+    layer, items, _ = _render(da, x=AxisBinding("x", np.log))
+
+    assert layer.skipped == ()
+    xs = [x for x, _ in items[0].points]
+    np.testing.assert_allclose(xs, np.log(10 + np.cos(np.arange(128) * np.pi / 64)))
 
 
 def test_float_band_midpoint_uses_floating_point_converter_arithmetic():

@@ -123,6 +123,7 @@ def _geometry(axes: Axes, item: _common.ResolvedAnnotation) -> Artist:
             color=stroke,
             linewidth=linewidth,
             linestyle=linestyle,
+            marker="none",
         )
     if item.kind == "arrow":
         return FancyArrowPatch(
@@ -255,7 +256,7 @@ def _render_annotations(
     variable: str | None = None,
     x: str | AxisBinding | None = None,
     y: str | AxisBinding | None = None,
-    inferred_axes: tuple[str | None, str | None] = (None, None),
+    inferred_axes: tuple[str | None, str | None] | None = None,
 ) -> AnnotationLayer:
     if not isinstance(plot, Axes) or plot.name != "rectilinear":
         raise AnnotationError("Matplotlib rendering requires a Cartesian Axes")
@@ -271,7 +272,7 @@ def _render_annotations(
         x=x,
         y=y,
         inferred_axes=inferred_axes,
-        encode=encode,
+        make_encoder=lambda: encode,
         build=lambda resolved: _build(plot, resolved),
         replace=lambda old, new: _replace(plot, old, new),
         set_visible=_set_visible,

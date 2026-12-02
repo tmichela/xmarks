@@ -35,7 +35,7 @@ class AxisBinding:
 
     The converter receives numbers, durations in seconds, or UTC datetime64
     scalars and returns a finite number in plotted units or a datetime scalar.
-    Derived positions near large integer origins can be exact fractions.
+    Derived positions can be exact fractions when float addition loses an offset.
     """
 
     reference: str
@@ -127,12 +127,17 @@ def _resolve_axes(da, explicit, inferred):
     used = {b.reference for b in axes if b is not None}
     if axes[0] is not None and axes[1] is not None and len(used) == 1:
         raise AnnotationError("x and y must reference distinct coordinates")
-    if not used and inferred[0] and inferred[0] == inferred[1]:
-        raise AnnotationError("plot axes share a coordinate name; provide distinct x= and y= references")
-    for i, reference in enumerate(inferred):
-        if axes[i] is None and reference and reference not in used:
-            axes[i] = AxisBinding(reference)
-            used.add(reference)
+    if inferred is not None:
+        # A plotting integration can report that one or both axes have no
+        # single coordinate. Only an explicit binding can resolve those axes.
+        if not used and inferred[0] and inferred[0] == inferred[1]:
+            raise AnnotationError("plot axes share a coordinate name; provide distinct x= and y= references")
+        for i, reference in enumerate(inferred):
+            if axes[i] is None and reference and reference not in used:
+                axes[i] = AxisBinding(reference)
+                used.add(reference)
+        return axes
+
     defaults = ()
     if da.ndim == 1:
         defaults = (da.dims[0], "$value")
@@ -193,7 +198,13 @@ def _axis_encoder(da, binding, axis, encode, *, ellipse=False):
             try:
                 if kind == "duration" and isinstance(coordinate, Fraction):
                     coordinate = float(coordinate)
-                coordinate = binding.convert(coordinate)
+                try:
+                    coordinate = binding.convert(coordinate)
+                except TypeError:
+                    if not (ellipse and isinstance(coordinate, Fraction)):
+                        raise
+                    # Float-only converters such as np.log can use the rounded sample.
+                    coordinate = binding.convert(float(coordinate))
             except Exception as exc:
                 raise AnnotationError(f"conversion for {reference!r} failed: {exc}") from exc
             if isinstance(coordinate, (date, np.datetime64)):
@@ -226,10 +237,14 @@ def _band_midpoint(lo, hi, kind):
 
 
 def _offset(center, delta):
-    if isinstance(center, int) and abs(center) >= _SUBUNIT_LIMIT:
-        # A binding may remove the integer origin before conversion to plot units.
-        return center + Fraction(delta)
-    return center + delta
+    if not isinstance(center, int):
+        return center + delta
+    if abs(center) < _SUBUNIT_LIMIT:
+        position = center + delta
+        if position - center == delta:
+            return position
+    # A binding can subtract the integer origin before rounding to plot units.
+    return center + Fraction(delta)
 
 
 def _ellipse(a):
@@ -267,7 +282,7 @@ def _styles(a, anchor, axis):
 
 def _resolve(a, da, bindings, encode):
     kind = a["type"]
-    indices = {b.reference: i for i, b in enumerate(bindings)}
+    indices = {b.reference: i for i, b in enumerate(bindings) if b is not None}
     references = (a["coord"],) if kind in {"rule", "band"} else a["coords"]
     for ref in references:
         if ref not in indices:
@@ -326,7 +341,7 @@ def _resolve(a, da, bindings, encode):
 
 def create_layer(
     obj: XarrayObject, *, variable: str | None, x, y, inferred_axes,
-    encode: Encoder, build: Callable[[tuple[ResolvedAnnotation, ...]], tuple],
+    make_encoder: Callable[[], Encoder], build: Callable[[tuple[ResolvedAnnotation, ...]], tuple],
     replace: Callable[[tuple, tuple], None], set_visible: Callable[[tuple, bool], None],
 ) -> AnnotationLayer:
     """Prepare a document and connect its lifecycle to a native plot."""
@@ -340,6 +355,7 @@ def create_layer(
         skipped: list[SkippedAnnotation] = []
         if annotations:
             bindings = _resolve_axes(da, explicit, inferred_axes)
+            encode = make_encoder()
             for i, annotation in enumerate(annotations):
                 try:
                     resolved.append(_resolve(annotation, da, bindings, encode))

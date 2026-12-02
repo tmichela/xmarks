@@ -69,6 +69,23 @@ def _linked_source(element, variable, frame_dims):
 
 
 def _displayed_axes(plot, element, source):
+    from holoviews.core.overlay import CompositeOverlay
+
+    if isinstance(element, CompositeOverlay):
+        members = element.values()
+        if plot.batched:
+            # One element plot draws every member of this overlay.
+            subplot = next(iter(plot.subplots.values())) if plot.subplots else plot
+            frames = [(subplot, member) for member in members]
+        else:
+            # A dynamic overlay can retain a subplot for a missing member.
+            active = set(members)
+            frames = [(sub, sub.current_frame) for sub in plot.subplots.values() if sub.current_frame in active]
+        axes = [_displayed_axes(subplot, frame, source) for subplot, frame in frames]
+        if not axes:
+            return None, None
+        return tuple(refs[0] if len(set(refs)) == 1 else None for refs in zip(*axes, strict=True))
+
     xdim, ydim = plot._get_axis_dims(element)[:2]
     if plot.invert_axes:
         xdim, ydim = ydim, xdim
@@ -101,7 +118,7 @@ def annotation_hook(
     Explicit ``x`` and ``y`` bindings refer to the displayed axes, including
     after axis swapping.
     """
-    from holoviews import RGB, Curve, Image
+    from holoviews import RGB, Curve, Image, NdOverlay, Scatter
     from holoviews.operation.resample import ResampleOperation2D
 
     def render_frame(plot, element, previous):
@@ -133,8 +150,8 @@ def annotation_hook(
         )
         if raster:
             frame_dims = element.kdims
-        elif isinstance(element, Curve):
-            # Additional curve value dimensions supply hover and other metadata.
+        elif isinstance(element, (Curve, Scatter)):
+            # Additional value dimensions supply hover and other metadata.
             frame_dims = element.vdims[:1]
         else:
             frame_dims = element.vdims
@@ -153,6 +170,7 @@ def annotation_hook(
             if renderer.coordinates is not None:
                 raise AnnotationError("Bokeh subplot coordinate mappings are unsupported")
             options["range_names"] = (renderer.x_range_name, renderer.y_range_name)
+            options["visible_with"] = renderer
             visible = renderer.visible
             # Missing frames toggle the glyph renderer without invoking its hook.
             if plot.dynamic or not plot.static:
@@ -172,6 +190,10 @@ def annotation_hook(
         return current
 
     def hook(plot, element):
+        if plot.batched and not plot.subplots and isinstance(element, NdOverlay):
+            # HoloViews forwards final-overlay hooks to its batch glyph as well.
+            if hook in plot.lookup_options(element, "plot").options.get("hooks", ()):
+                return
         previous = plot.handles.get(handle_key)
         try:
             current = render_frame(plot, element, previous)

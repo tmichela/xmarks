@@ -144,6 +144,23 @@ def test_zero_width_dashed_strokes_preserve_fill_and_label_on_export(axes, image
     assert b">Arrow label</text>" in svg.getvalue()
 
 
+def test_line_annotations_ignore_default_markers_on_export(axes, image):
+    plane = ("x", "y")
+    (annotate(image)
+     .rule("x", 0.5, stroke_width=0, stroke_color="#FF0088")
+     .segment(plane, (0, 0), (1, 1))
+     .polyline(plane, [(0, 0), (0.25, 0.75), (1, 1)]))
+    axes.set_axis_off()
+    with mpl.rc_context({"lines.marker": "o"}):
+        assert render_annotations(axes, image).skipped == ()
+        svg = BytesIO()
+        axes.figure.savefig(svg, format="svg")
+
+    assert b"#ff0088" not in svg.getvalue()
+    root = ElementTree.fromstring(svg.getvalue())
+    assert root.findall(".//{*}use") == []
+
+
 @pytest.mark.parametrize(
     ("marker", "native"),
     [

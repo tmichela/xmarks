@@ -1,5 +1,6 @@
 import os
 from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta, timezone
 
 import numpy as np
 import pytest
@@ -145,6 +146,17 @@ def test_axis_transforms_and_diagnostics():
     assert not categorical.renderers
 
 
+def test_small_font_size_does_not_interrupt_layer():
+    obj = _data()
+    annotate(obj).text(COORDS, (2, 4), "tiny", label_style={"font_size": 1e-5}).rule("x", 5)
+    plot = figure()
+    layer = render_annotations(plot, obj)
+    assert layer.skipped == ()
+    rule, label = plot.renderers[0].renderers
+    assert rule.location == 5
+    assert label.text_font_size == "0.00001px"
+
+
 def test_native_temporal_coordinates():
     times = np.array(["1969-12-31T23:59:59.998500", "2100-01-01"], dtype="datetime64[us]")
     delays = np.array([1500, 2500], dtype="timedelta64[us]")
@@ -156,6 +168,67 @@ def test_native_temporal_coordinates():
     converted = figure()
     render_annotations(converted, obj, y=AxisBinding("$value", lambda seconds: seconds * 1e6))
     assert converted.renderers[0].renderers[0].data_source.data["y"] == (1500.0,)
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_native_datetime_sequence_reports_wall_time_and_recovers_in_utc(axis):
+    wall_time = datetime(2024, 1, 1, 10, tzinfo=timezone(timedelta(hours=2)))
+    instant = np.datetime64("2024-01-01T08:00:00", "us")
+    obj = xr.DataArray([1, 2], dims="t", coords={"t": [instant, instant]})
+    annotate(obj).rule("t", wall_time, id="time").rule("$value", 1)
+
+    plot = figure()
+    coords = {axis: "time", "y" if axis == "x" else "x": "signal"}
+    plot.line(**coords, source={"time": obj.t.values, "signal": obj.values})
+    glyph = plot.scatter(**coords, source={"time": [instant, wall_time], "signal": obj.values})
+    native = Serializer().encode(glyph.data_source.data["time"])
+    assert native[1] - native[0] == 2 * 60 * 60 * 1000
+    getattr(plot, f"extra_{axis}_ranges")["local"] = Range1d()
+    plot.line(**coords, source={"time": [wall_time], "signal": [1]}, **{f"{axis}_range_name": "local"})
+
+    layer = render_annotations(plot, obj, **{axis: "t"})
+    skipped, = layer.skipped
+    assert skipped.id == "time" and "Normalize the glyph column to UTC" in skipped.reason
+    unrelated_rule, = plot.renderers[-1].renderers
+    assert unrelated_rule.location == 1
+
+    glyph.data_source.data["time"] = [instant, wall_time.astimezone(UTC)]
+    layer.update(obj)
+    assert layer.skipped == ()
+    time_rule, _ = plot.renderers[-1].renderers
+    assert time_rule.location == Serializer().encode(glyph.data_source.data["time"])[1]
+
+
+def test_aware_pandas_timestamp_sequence_preserves_instant():
+    import pandas as pd
+
+    time = pd.Timestamp("2024-01-01 10:00:00+02:00")
+    obj = xr.DataArray([1], dims="t", coords={"t": [time.to_datetime64()]})
+    annotate(obj).rule("t", time)
+    plot = figure()
+    glyph = plot.scatter([time], [1])
+    layer = render_annotations(plot, obj)
+    assert layer.skipped == ()
+    rule, = plot.renderers[-1].renderers
+    assert rule.location == Serializer().encode(glyph.data_source.data["x"])[0]
+
+
+@pytest.mark.filterwarnings("ignore:no explicit representation of timezones")
+def test_datetime_object_array_follows_bokeh_cast_and_scalar_fallback():
+    time = datetime(2024, 1, 1, 10, tzinfo=timezone(timedelta(hours=2)))
+    obj = xr.DataArray([1], dims="t", coords={"t": [np.datetime64("2024-01-01T08:00:00", "us")]})
+    annotate(obj).rule("t", time, id="time")
+    plot = figure()
+    glyph = plot.scatter(np.array([time, None], dtype=object), [1, 2])
+    layer = render_annotations(plot, obj)
+    assert layer.skipped == ()
+    rule, = plot.renderers[-1].renderers
+    assert rule.location == convert_datetime_array(glyph.data_source.data["x"])[0]
+
+    glyph.data_source.data["x"] = np.array([time, "missing"], dtype=object)
+    layer.update(obj)
+    skipped, = layer.skipped
+    assert skipped.id == "time" and "Normalize the glyph column to UTC" in skipped.reason
 
 
 @pytest.mark.parametrize("bounds, midpoint_us", [
@@ -482,3 +555,58 @@ def test_browser_shared_and_explicit_ranges(bokeh_page):
         plotView('b').auto_ranged_renderers.length === 1""")
     page.evaluate("reset()")
     check([0, 60, 0, 10], [0, 60, 20, 60], owners=0)
+
+
+def test_browser_legend_hides_and_restores_its_curves_rule_and_label(bokeh_page):
+    hv = pytest.importorskip("holoviews")
+    from xmarks.renderers.holoviews import annotation_hook
+
+    hv.extension("bokeh")
+
+    def curve(name, at, color):
+        source = _data()
+        annotate(source).rule("x", at, label=f"{name} threshold", stroke_color=color)
+        return hv.Curve(source, label=name).opts(hooks=[annotation_hook(source)], backend="bokeh")
+
+    overlay = curve("First", 2, "#dd0011") * curve("Second", 8, "#00aa22")
+    plot = hv.renderer("bokeh").get_plot(overlay).state
+    plot.legend.click_policy = "hide"
+    plot.name = "curves"
+    plot.output_backend = "svg"
+    page = bokeh_page(plot)
+
+    def check(second_visible):
+        page.wait_for_function("""visible => {
+            const svg = plotView('curves').canvas_view.primary.canvas.outerHTML
+            return svg.includes('First threshold') && svg.includes('#dd0011')
+                && svg.includes('Second threshold') === visible && svg.includes('#00aa22') === visible
+        }""", arg=second_visible, timeout=5000)
+
+    check(True)
+    second = page.get_by_text("Second", exact=True)
+    second.click()
+    check(False)
+    second.click()
+    check(True)
+
+
+def test_curve_visibility_link_releases_replaced_and_removed_annotations():
+    hv = pytest.importorskip("holoviews")
+    from bokeh.models import CustomJS
+    from xmarks.renderers.holoviews import annotation_hook
+
+    hv.extension("bokeh")
+    source = _data()
+    annotate(source).rule("x", 2, label="threshold")
+    selected = source
+    hook = annotation_hook(source, source_for_frame=lambda plot, element: selected)
+    curve = hv.Curve(source).opts(hooks=[hook], backend="bokeh")
+    plot = hv.renderer("bokeh").get_plot(curve)
+    glyph = plot.handles["glyph_renderer"]
+    unrelated = CustomJS(code="")
+    glyph.js_on_change("visible", unrelated)
+    for selected in (source, None):
+        group, = (r for r in plot.state.renderers if r.name == "xmarks-layer")
+        hook(plot, curve)
+        assert {group, *group.renderers}.isdisjoint(plot.state.references())
+    assert glyph.js_property_callbacks["change:visible"] == [unrelated]
