@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="xmarks">
+  <title>xmarks</title>
+  <rect width="256" height="256" rx="46" fill="#152F40" />
+  <g transform="translate(15.36 15.36) scale(0.88)">
+    <path fill="#79D0FF" d="M81 33H191V154C159 146 155 62 128 62C101 62 107 142 81 151Z" />
+    <path fill="#79D0FF" d="M81 181C117 172 120 99 129 99C140 99 146 175 191 184V223H81Z" />
+    <path fill="#FFFFFF" d="M16 159H43C56 159 69 158 81 154V178C67 182 54 183 43 183H16Z" />
+    <path fill="#FFFFFF" d="M191 157C204 160 213 153 230 146L239 168C224 175 211 185 191 181Z" />
+  </g>
+</svg>
