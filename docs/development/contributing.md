@@ -31,6 +31,8 @@ cp examples/xmarks-*.json docs/assets/
 
 A test checks that these copies match the originals.
 
+The README and site header use the Passband SVGs in `docs/assets/`. The original artwork and usage guide live in `design/passband/`. The site uses the kit’s browser icon at `docs/img/favicon.ico`.
+
 ## Source layout
 
 ```text

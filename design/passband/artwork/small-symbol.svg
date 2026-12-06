@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="xmarks Passband, small symbol">
+  <title>xmarks Passband, small symbol</title>
+  <g fill="#0072B2">
+    <path d="M80 32H192V147C164 140 156 55 128 55C99 55 107 138 80 144Z"/>
+    <path d="M80 178C115 170 118 99 129 99C140 99 151 172 192 181V224H80Z"/>
+  </g>
+  <g fill="#152F40">
+    <path d="M16 149H46C61 149 70 147 80 144V178C68 181 56 183 43 183H16Z"/>
+    <path d="M192 147C205 150 215 145 229 139L241 168C224 176 211 185 192 181Z"/>
+  </g>
+</svg>

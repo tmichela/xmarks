@@ -1,4 +1,6 @@
 include README.md mkdocs.yml
+recursive-include docs_theme *.html
+include docs/img/favicon.ico
 recursive-include docs *.md *.json *.svg
 recursive-include examples *.py *.json
 recursive-include tests *.py

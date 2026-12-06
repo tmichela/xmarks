@@ -1,4 +1,9 @@
-# xmarks
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://tmichela.github.io/xmarks/assets/xmarks-logo-dark.svg">
+    <img src="https://tmichela.github.io/xmarks/assets/xmarks-logo.svg" alt="xmarks" width="252" height="56">
+  </picture>
+</h1>
 
 A small standalone Python package for backend-independent scientific plot annotations. Stores versioned JSON in `DataArray.attrs["xmarks"]`, preserving annotations alongside NetCDF/HDF5 data without a plotting-library dependency.
 

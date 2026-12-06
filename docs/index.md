@@ -1,4 +1,4 @@
-# xmarks
+# Plot annotations for xarray
 
 **Annotation format v1**
 

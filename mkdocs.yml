@@ -4,6 +4,8 @@ site_description: Backend-independent plot annotations for xarray objects
 site_dir: site
 theme:
   name: mkdocs
+  custom_dir: docs_theme
+  nav_style: dark
   navigation_depth: 3
 strict: true
 nav:
