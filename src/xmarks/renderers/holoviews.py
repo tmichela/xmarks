@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import xarray as xr
 
-from .._validation import AnnotationError, target
+from .._validation import ATTR_NAME, AnnotationError, target
 from ._common import AnnotationLayer, AxisBinding
 
 if TYPE_CHECKING:
@@ -56,6 +56,17 @@ def _data_array(obj, variable, dims):
         if variable in obj.data_vars:
             return obj[variable]
     return None
+
+
+def _annotation_source_key(source):
+    # HoloViews can copy the same source into separate elements. Compare only
+    # the metadata needed to render it, without loading any scientific data.
+    document = source.attrs.get(ATTR_NAME)
+    # A missing document renders an empty layer. Any present non-string fails validation.
+    return (
+        source.name, source.dims, source.dtype, frozenset(source.coords.dtypes.items()),
+        ATTR_NAME in source.attrs, document if isinstance(document, str) else None,
+    )
 
 
 def _linked_source(element, variable, frame_dims):
@@ -136,7 +147,8 @@ def annotation_hook(
     Explicit ``x`` and ``y`` bindings refer to the displayed axes, including
     after axis swapping.
     """
-    from holoviews import RGB, Curve, Image, NdOverlay, Scatter
+    from holoviews import RGB, Curve, Element, Image, NdOverlay, Scatter
+    from holoviews.core.overlay import CompositeOverlay
     from holoviews.operation.resample import ResampleOperation2D
 
     def source_dims(element):
@@ -152,6 +164,28 @@ def annotation_hook(
             # Additional value dimensions supply hover and other metadata.
             return element.vdims[:1]
         return element.vdims
+
+    def overlay_source(element):
+        selected = variable
+        if selected is None:
+            fallback = _data_array(obj, None, ())
+            if fallback is not None:
+                selected = fallback.name
+
+        linked, plotted = {}, {}
+        for member in element.traverse(specs=[Element]):
+            dims = source_dims(member)
+            source = _linked_source(member, selected, dims)
+            if source is None or (selected is not None and source.name != selected):
+                continue
+            key = _annotation_source_key(source)
+            linked[key] = source
+            if any(dim.name == source.name for dim in dims):
+                plotted[key] = source
+        candidates = plotted or linked
+        if len(candidates) == 1:
+            return next(iter(candidates.values()))
+        return None
 
     def render_frame(plot, element, previous):
         backend = plot.renderer.backend
@@ -175,7 +209,12 @@ def annotation_hook(
             raise AnnotationError(f"HoloViews backend {backend!r} does not support xmarks hooks")
 
         frame_dims = source_dims(element)
-        source = _linked_source(element, variable, frame_dims) if source_for_frame is None else None
+        source = None
+        if source_for_frame is None:
+            if isinstance(element, CompositeOverlay):
+                source = overlay_source(element)
+            else:
+                source = _linked_source(element, variable, frame_dims)
         if source is None:
             owner = obj if source_for_frame is None else source_for_frame(plot, element)
             source = _data_array(owner, variable, frame_dims)
