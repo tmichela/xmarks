@@ -260,6 +260,37 @@ def test_swapped_frame_transforms_and_label_offsets_follow_zoom_and_resize(axes,
         )
 
 
+def test_label_placement_follows_display_axes_on_zoom_and_resize(axes, image):
+    (
+        annotate(image)
+        .rule("y", 2, label="Vertical rule",
+              label_style={"frame_edge": "start", "side": "negative"})
+        .band("x", (3, 5), label="Horizontal band",
+              label_style={"frame_edge": "start", "side": "negative", "offset": [6, -7]})
+        .point(("y", "x"), (4, 5), size=16, label="Point",
+               label_style={"position": "top"})
+    )
+    axes.set(xscale="log", xlim=(1, 8), ylim=(0, 8))
+    assert render_annotations(axes, image, x="y", y="x").skipped == ()
+    _, _, _, rule, band, point = axes.artists[0].get_children()
+    assert (rule.get_ha(), rule.get_va()) == ("right", "bottom")
+    assert (band.get_ha(), band.get_va()) == ("left", "top")
+    assert (point.get_ha(), point.get_va()) == ("center", "bottom")
+
+    for size, xlim, ylim in [((4, 3), (1, 8), (0, 8)), ((7, 4), (7, 1), (7, 2))]:
+        axes.figure.set_size_inches(*size)
+        axes.set(xlim=xlim, ylim=ylim)
+        axes.figure.canvas.draw()
+        left, bottom, _, _ = axes.bbox.extents
+        (rule_x, band_y), (point_x, point_y) = axes.transData.transform([(2, 4), (4, 5)])
+        for label, expected in (
+            (rule, (rule_x - 4, bottom + 4)),
+            (band, (left + 6, band_y - 7)),
+            (point, (point_x, point_y + 12)),
+        ):
+            np.testing.assert_allclose(label.get_transform().transform(label.get_position()), expected)
+
+
 def test_lifecycle_and_autoscaling_are_isolated(axes, image):
     (data,) = axes.plot([0, 1], [2, 3], zorder=30)
     unrelated = axes.text(0.5, 2.5, "science")

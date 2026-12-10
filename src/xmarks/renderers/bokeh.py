@@ -181,14 +181,17 @@ def _geometry(item: _common.ResolvedAnnotation) -> Renderer:
 
 def _label(label: _common.ResolvedLabel) -> Label:
     x, y = label.anchor
+    if x is None:
+        x = Node.frame.left if label.frame_edge == "start" else Node.frame.right
+    elif y is None:
+        y = Node.frame.bottom if label.frame_edge == "start" else Node.frame.top
     return Label(
-        x=Node.frame.right if x is None else x,
-        y=Node.frame.top if y is None else y,
+        x=x, y=y,
         x_offset=label.offset[0], y_offset=label.offset[1],
         text=PlainText(text=label.text), text_color=label.color,
         text_font_size=f"{Decimal(str(label.font_size)):f}px",
-        text_align="right" if x is None else "left",
-        text_baseline="top" if y is None else "bottom",
+        text_align=label.horizontal,
+        text_baseline="middle" if label.vertical == "center" else label.vertical,
     )
 
 

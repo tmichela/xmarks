@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="172" viewBox="0 0 640 172"
+     role="img" aria-labelledby="title description">
+  <title id="title">Rule and band label placement</title>
+  <desc id="description">Each label gives frame_edge followed by side. On the vertical rule,
+    start is bottom and negative is left. On the horizontal band, start is left and negative is below.</desc>
+  <rect width="640" height="172" fill="#ffffff"/>
+  <g font-family="sans-serif" fill="#222222">
+    <g font-size="16" font-weight="bold" text-anchor="middle">
+      <text x="160" y="21">Vertical rule</text>
+      <text x="480" y="21">Horizontal band</text>
+    </g>
+    <g fill="#ffffff" stroke="#718491">
+      <rect x="8" y="34" width="304" height="109"/>
+      <rect x="328" y="34" width="304" height="109"/>
+    </g>
+    <path d="M160 34V143" stroke="#0072B2" stroke-width="2"/>
+    <rect x="329" y="64" width="302" height="52" fill="#d9edf8"/>
+    <path d="M329 64H631 M329 116H631" stroke="#0072B2"/>
+    <g font-size="14">
+      <text x="154" y="51" text-anchor="end">end / negative</text>
+      <text x="166" y="51">end / positive</text>
+      <text x="154" y="137" text-anchor="end">start / negative</text>
+      <text x="166" y="137">start / positive</text>
+      <text x="334" y="84">start / positive</text>
+      <text x="626" y="84" text-anchor="end">end / positive</text>
+      <text x="334" y="105">start / negative</text>
+      <text x="626" y="105" text-anchor="end">end / negative</text>
+    </g>
+    <text x="320" y="166" font-size="14" text-anchor="middle">frame_edge / side</text>
+  </g>
+</svg>

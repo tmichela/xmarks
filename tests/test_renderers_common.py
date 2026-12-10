@@ -93,6 +93,60 @@ def test_decreasing_conversion_and_scientific_ellipse_rotation():
     assert ellipse.label.anchor == (8, -2)
 
 
+@pytest.mark.parametrize("position, offset, alignment", [
+    (None, (14, 14), ("left", "bottom")),
+    ("top", (0, 14), ("center", "bottom")),
+    ("bottom", (0, -14), ("center", "top")),
+    ("left", (-14, 0), ("right", "center")),
+    ("right", (14, 0), ("left", "center")),
+    ("top-left", (-14, 14), ("right", "bottom")),
+    ("top-right", (14, 14), ("left", "bottom")),
+    ("bottom-left", (-14, -14), ("right", "top")),
+    ("bottom-right", (14, -14), ("left", "top")),
+])
+def test_point_label_placement(position, offset, alignment):
+    da = xr.DataArray(np.zeros((3, 4)), dims=("a", "b"))
+    annotate(da).point(("a", "b"), (1, 2), size=20, label="Marker",
+                       label_style=None if position is None else {"position": position})
+    for x, y, anchor in [("a", "b", (1, 2)), ("b", "a", (2, 1))]:
+        _, items, _ = _render(da, x=x, y=y)
+        label = items[0].label
+        assert label.anchor == anchor
+        assert label.offset == offset
+        assert (label.horizontal, label.vertical) == alignment
+
+
+def test_axis_label_controls_are_independent_when_axes_swap():
+    da = xr.DataArray(np.zeros((4, 5)), dims=("a", "b"))
+    (annotate(da)
+     .rule("a", 2, label="Default")
+     .rule("a", 2, label="Start", label_style={"frame_edge": "start"})
+     .band("a", (1, 3), label="Negative", label_style={"side": "negative"})
+     .band("a", (1, 3), label="Both", label_style={"frame_edge": "start", "side": "negative"}))
+
+    _, vertical, _ = _render(da, x="a", y="b")
+    _, horizontal, _ = _render(da, x="b", y="a")
+    assert [item.label.anchor for item in vertical] == [(2, None)] * 4
+    assert [item.label.anchor for item in horizontal] == [(None, 2)] * 4
+    assert [item.label.frame_edge for item in vertical] == ["end", "start", "end", "start"]
+    assert [item.label.frame_edge for item in horizontal] == ["end", "start", "end", "start"]
+    assert [item.label.offset for item in vertical] == [(4, -4), (4, 4), (-4, -4), (-4, 4)]
+    assert [item.label.offset for item in horizontal] == [(-4, 4), (4, 4), (-4, -4), (4, -4)]
+
+
+def test_explicit_offset_replaces_placement_gap():
+    da = xr.DataArray(np.zeros((3, 4)), dims=("a", "b"))
+    (annotate(da)
+     .text(("a", "b"), (1, 2), "Note", label_style={"position": "left", "offset": [0, 3]})
+     .rule("a", 1, label="Rule", label_style={"frame_edge": "start", "offset": [1, 2]}))
+    _, items, _ = _render(da)
+    text, rule = (item.label for item in items)
+    assert text.offset == (0, 3)
+    assert (text.horizontal, text.vertical) == ("right", "center")
+    assert rule.offset == (1, 2)
+    assert rule.frame_edge == "start"
+
+
 def test_dates_and_durations_are_converted_before_backend_encoding():
     da = xr.DataArray(np.zeros((2, 2)), dims=("duration", "time"), coords={
         "time": np.array(["1900-01-01", "1970-01-02"], dtype="datetime64[s]"),

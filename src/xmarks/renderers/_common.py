@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
+from typing import Literal
 
 import numpy as np
 import xarray as xr
@@ -26,6 +27,16 @@ _POSITION_FIELDS = {
     "text": ("at",),
     "segment": ("start", "end"),
     "arrow": ("start", "end"),
+}
+_LABEL_DIRECTIONS = {
+    "top": (0, 1),
+    "bottom": (0, -1),
+    "left": (-1, 0),
+    "right": (1, 0),
+    "top-left": (-1, 1),
+    "top-right": (1, 1),
+    "bottom-left": (-1, -1),
+    "bottom-right": (1, -1),
 }
 
 
@@ -65,6 +76,9 @@ class ResolvedLabel:
     color: str
     font_size: float
     offset: tuple[float, float]
+    horizontal: Literal["left", "center", "right"]
+    vertical: Literal["top", "center", "bottom"]
+    frame_edge: Literal["start", "end"] | None
 
 
 @dataclass(frozen=True)
@@ -270,13 +284,29 @@ def _styles(a, anchor, axis):
     style.setdefault("fill_color", style["stroke_color"])
     if "label" not in a:
         return style, None
-    offset = {0: (4, -4), 1: (-4, 4), None: (4, 4)}[axis]
     label_style = a.get("label_style", {})
+    frame_edge = None
+    gap = 4
+    if axis is not None:
+        frame_edge = label_style.get("frame_edge", "end")
+        inward = 1 if frame_edge == "start" else -1
+        side = -1 if label_style.get("side") == "negative" else 1
+        dx, dy = (side, inward) if axis == 0 else (inward, side)
+    else:
+        dx, dy = _LABEL_DIRECTIONS[label_style.get("position", "top-right")]
+        if kind == "point":
+            gap += style["size"] / 2
+        elif kind == "text" and "position" not in label_style:
+            gap = 0
+
     return style, ResolvedLabel(
         a["label"], anchor,
         label_style.get("color", "#222222" if kind == "text" else style["stroke_color"]),
         label_style.get("font_size", 12),
-        tuple(label_style.get("offset", (0, 0) if kind == "text" else offset)),
+        tuple(label_style.get("offset", (gap * dx, gap * dy))),
+        {-1: "right", 0: "center", 1: "left"}[dx],
+        {-1: "top", 0: "center", 1: "bottom"}[dy],
+        frame_edge,
     )
 
 
