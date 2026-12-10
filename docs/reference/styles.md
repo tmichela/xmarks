@@ -38,17 +38,32 @@ Every geometry can have an optional nonempty `label`; `text` requires one. Adapt
 | --- | --- | --- |
 | `color` | RGB hex | Geometry stroke color, or `#222222` for standalone text |
 | `font_size` | Positive number, CSS pixels | 12 px |
-| `offset` | Pair of finite CSS pixel values | See the anchor and offset table below |
+| `offset` | Pair of finite CSS pixel values | Depends on placement |
 
-Offsets are relative to the default anchor, positive to the right and **up**. An explicit offset replaces the default offset.
+An explicit `offset` replaces the default offset from the selected anchor. Positive values move the label to the right and up.
 
-### Label anchors
+### Rules and bands
 
-| Geometry | Anchor | Default offset (CSS px) |
+The anchor is the rule value or the band midpoint in stored units, at the selected edge of the visible frame. Set `frame_edge` and `side` independently in `label_style`.
+
+| Property | Value | Vertical rule or band | Horizontal rule or band |
+| --- | --- | --- | --- |
+| `frame_edge` | `start` | Bottom edge | Left edge |
+| `frame_edge` | `end` (default) | Top edge | Right edge |
+| `side` | `negative` | Left of the anchor | Below the anchor |
+| `side` | `positive` (default) | Right of the anchor | Above the anchor |
+
+By default the label sits 4 CSS px inside the frame edge and 4 CSS px to the selected side of the anchor. Placement follows the displayed orientation, even on reversed axes.
+
+![Label placements on a vertical rule and a horizontal band. Each pair reads frame_edge / side.](../assets/label-placement.svg)
+
+### Annotations with a data anchor
+
+For all other annotation types, set `label_style.position` to `top`, `bottom`, `left`, `right`, `top-left`, `top-right`, `bottom-left` or `bottom-right`. These are screen directions from the anchor. The label is centered along the anchor on any axis omitted from the position. Each selected direction has a default offset of 4 CSS px, plus half the nominal marker size for points.
+
+| Geometry | Anchor | Offset when `position` is omitted (CSS px) |
 | --- | --- | --- |
-| Rule | Reference value at the top edge (vertical) or right edge (horizontal) | Top `(4, -4)`, right `(-4, 4)` |
-| Band | Interval midpoint in stored units at the corresponding frame edge | Top `(4, -4)`, right `(-4, 4)` |
-| Point | Marker position | `(4, 4)` |
+| Point | Marker center | Same as `top-right`: `4 + size / 2` right and up |
 | Segment / arrow | End position | `(4, 4)` |
 | Rectangle | Upper corner in stored coordinates | `(4, 4)` |
 | Ellipse | Center | `(4, 4)` |
@@ -69,7 +84,9 @@ annotate(da).rule("energy", 1.5, label="Edge",
                   stroke_color="#D55E00", stroke_width=2,
                   stroke_dash="dashed",
                   label_style={"color": "#D55E00", "font_size": 14,
-                               "offset": [6, -6]})
+                               "side": "negative"})
+annotate(da).point(("energy", "$value"), (2, 3), label="Peak",
+                   label_style={"position": "bottom-left"})
 assert get_annotations(da)["annotations"][0]["style"]["stroke_width"] == 2
 ```
 

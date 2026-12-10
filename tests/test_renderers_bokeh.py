@@ -124,6 +124,30 @@ def test_model_mapping_and_layer_lifecycle():
     assert plot.renderers == [science]
 
 
+def test_label_placement_maps_to_native_models():
+    obj = _data()
+    (annotate(obj)
+     .rule("x", 3, label="Vertical rule",
+           label_style={"frame_edge": "start", "side": "negative"})
+     .band("$value", (2, 4), label="Horizontal band",
+           label_style={"frame_edge": "start", "side": "negative", "offset": [6, -7]})
+     .point(COORDS, (5, 6), size=16, label="Above", label_style={"position": "top"})
+     .point(COORDS, (5, 6), size=16, label="Left", label_style={"position": "left"}))
+    plot = figure()
+    assert render_annotations(plot, obj).skipped == ()
+    rule, band, above, left = plot.renderers[0].renderers[-4:]
+
+    assert rule.x == 3
+    assert (rule.y.target, rule.y.symbol) == ("frame", "bottom")
+    assert (rule.text_align, rule.text_baseline, rule.x_offset, rule.y_offset) == ("right", "bottom", -4, 4)
+    assert (band.x.target, band.x.symbol) == ("frame", "left")
+    assert band.y == 3
+    assert (band.text_align, band.text_baseline, band.x_offset, band.y_offset) == ("left", "top", 6, -7)
+    assert (above.x, above.y, left.x, left.y) == (5, 6, 5, 6)
+    assert (above.text_align, above.text_baseline, above.x_offset, above.y_offset) == ("center", "bottom", 0, 12)
+    assert (left.text_align, left.text_baseline, left.x_offset, left.y_offset) == ("right", "middle", -12, 0)
+
+
 def test_axis_transforms_and_diagnostics():
     obj = _data()
     annotate(obj).point(COORDS, (2, 3), id="point").rule("x", 0, id="zero")
@@ -366,6 +390,45 @@ def test_browser_initially_hidden_layer_reaches_idle_without_ink(bokeh_page):
     svg = page.evaluate("plotView('hidden').canvas_view.primary.canvas.outerHTML")
     assert "right edge" not in svg
     assert "#dd0000" not in svg
+
+
+def test_browser_paints_labels_on_configured_sides(bokeh_page):
+    plot = _plot("placement", output_backend="svg", x_range=(10, 0), y_range=(10, 0))
+    obj = _data()
+    (annotate(obj)
+     .rule("x", 3, label="Rule label",
+           label_style={"frame_edge": "start", "side": "negative"})
+     .band("$value", (2, 4), label="Band label",
+           label_style={"frame_edge": "start", "side": "negative"})
+     .point(COORDS, (5, 6), size=16, label="Point label", label_style={"position": "top"}))
+    assert render_annotations(plot, obj).skipped == ()
+
+    page = bokeh_page(plot)
+    positions = page.evaluate("""() => {
+        const view = plotView('placement');
+        const frame = view.frame;
+        const layer = view.computed_renderer_views.find(rv => rv.model.name === 'xmarks-layer');
+        const labelOrigin = text => layer.computed_renderer_views.find(rv => rv.model.text?.text === text).origin;
+        const svg = view.canvas_view.primary.canvas;
+        const origin = svg.getBoundingClientRect();
+        const bounds = (label) => {
+            const text = [...svg.querySelectorAll('text')].find(el => el.textContent === label);
+            const box = text.getBoundingClientRect();
+            return [box.left - origin.left, box.top - origin.top,
+                    box.right - origin.left, box.bottom - origin.top];
+        };
+        return {rule: bounds('Rule label'), band: bounds('Band label'), point: bounds('Point label'),
+                ruleX: frame.x_scale.compute(3), bandY: frame.y_scale.compute(3),
+                pointX: frame.x_scale.compute(5), pointY: frame.y_scale.compute(6),
+                ruleBottomInset: frame.bbox.bottom - labelOrigin('Rule label').sy,
+                bandLeftInset: labelOrigin('Band label').sx - frame.bbox.left};
+    }""")
+    assert positions["rule"][2] < positions["ruleX"]
+    assert positions["ruleBottomInset"] == pytest.approx(4)
+    assert positions["bandLeftInset"] == pytest.approx(4)
+    assert positions["band"][1] > positions["bandY"]
+    assert positions["point"][0] < positions["pointX"] < positions["point"][2]
+    assert positions["point"][3] < positions["pointY"] - 8
 
 
 def test_browser_paints_polygon_and_ellipse_on_secondary_range(bokeh_page):

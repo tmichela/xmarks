@@ -107,6 +107,7 @@ def test_invalid_update_is_atomic(image):
     {"type": "rule", "coord": "x", "value": 1, "style": {"fill_color": "#FF0000"}},
     {"type": "rule", "coord": "x", "value": 1, "style": {"stroke_width": -1}},
     {"type": "rule", "coord": "x", "value": 1, "label_style": {"font_size": 12}},
+    {"type": "rule", "coord": "x", "value": 1, "label_style": {"side": "negative"}},
     {"type": "rule", "coord": "x", "value": 1, "label": ""},
     {"type": "rule", "coord": "z", "value": 1},
     {"type": "rule", "coord": "x", "value": "2026-01-01T00:00:00Z"},
@@ -114,6 +115,7 @@ def test_invalid_update_is_atomic(image):
     {"type": "band", "coord": "x", "range": [2, 2]},
     {"type": "point", "coords": ["x", "x"], "at": [1, 2]},
     {"type": "point", "coords": ["x", "y"], "at": [1, 2, 3]},
+    {"type": "point", "coords": ["x", "y"], "at": [1, 2], "label_style": {"position": "top"}},
     {"type": "rectangle", "coords": ["x", "y"], "bounds": [[2, 1], [1, 2]]},
     {"type": "ellipse", "coords": ["x", "y"], "center": [1, 2], "radii": [0, 3]},
     {"type": "arrow", "coords": ["x", "y"], "start": [1, 2], "end": [1, 2]},
@@ -399,7 +401,9 @@ def test_example_documents(name, image):
 @pytest.mark.parametrize("engine,module", [("scipy", "scipy"), ("h5netcdf", "h5netcdf")])
 def test_netcdf_roundtrip(image, tmp_path, engine, module):
     pytest.importorskip(module)
-    annotate(image).rule("x", 1, label="Peak \u03b1 \u00b5m")
+    (annotate(image)
+     .rule("x", 1, label="Peak \u03b1 \u00b5m", label_style={"frame_edge": "start", "side": "negative"})
+     .point(("x", "y"), (2, 3), label="Center", label_style={"position": "top-left"}))
     p = tmp_path / "sample.nc"
     options = {"engine": engine}
     if engine == "h5netcdf":
@@ -432,6 +436,39 @@ def test_style_merge(image):
     assert a.document["annotations"][0]["style"] == {"stroke_color": "#FFFFFF", "stroke_dash": "dashed"}
     with pytest.raises(AnnotationError, match="duplicate style"):
         a.rule("x", 1, style={"stroke_width": 2}, stroke_width=3)
+
+
+def test_label_placement_metadata(image):
+    a = (annotate(image)
+         .rule("x", 1, label="Edge", label_style={"side": "negative", "color": "#FF0000"})
+         .band("y", (1, 2), label="Window", label_style={"frame_edge": "start"})
+         .point(("x", "y"), (2, 3), label="Peak", label_style={"position": "bottom-right", "offset": (1, 2)})
+         .text(("x", "y"), (3, 4), "Detector", label_style={"position": "top", "font_size": 14}))
+    assert [item["label_style"] for item in a.document["annotations"]] == [
+        {"side": "negative", "color": "#FF0000"},
+        {"frame_edge": "start"},
+        {"position": "bottom-right", "offset": [1, 2]},
+        {"position": "top", "font_size": 14},
+    ]
+
+
+@pytest.mark.parametrize(("kind", "label_style"), [
+    ("rule", {"position": "left"}),
+    ("rule", {"side": "left"}),
+    ("rule", {"frame_edge": "bottom"}),
+    ("band", {"position": "top"}),
+    ("point", {"side": "negative"}),
+    ("point", {"frame_edge": "end"}),
+    ("point", {"position": "upper-left"}),
+    ("point", {"position": None}),
+])
+def test_invalid_label_placement(image, kind, label_style):
+    a = annotate(image).rule("y", 2, label="Existing")
+    original = image.attrs[ATTR_NAME]
+    args = {"rule": ("x", 1), "band": ("x", (1, 2)), "point": (("x", "y"), (1, 2))}
+    with pytest.raises(AnnotationError):
+        getattr(a, kind)(*args[kind], label="Label", label_style=label_style)
+    assert image.attrs[ATTR_NAME] == original
 
 
 def test_mixed_case_rgb_colors(image):

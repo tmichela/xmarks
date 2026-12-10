@@ -166,14 +166,11 @@ def _geometry(axes: Axes, item: _common.ResolvedAnnotation) -> Artist:
 def _label(axes: Axes, label: _common.ResolvedLabel) -> Text:
     x, y = label.anchor
     transform = axes.transData
-    horizontal, vertical = "left", "bottom"
     if x is None:
-        x = 1
-        horizontal = "right"
+        x = 0 if label.frame_edge == "start" else 1
         transform = axes.get_yaxis_transform()
     elif y is None:
-        y = 1
-        vertical = "top"
+        y = 0 if label.frame_edge == "start" else 1
         transform = axes.get_xaxis_transform()
 
     dx, dy = (offset * _PX_TO_PT / 72 for offset in label.offset)
@@ -185,8 +182,8 @@ def _label(axes: Axes, label: _common.ResolvedLabel) -> Text:
         transform=transform,
         color=label.color,
         fontsize=label.font_size * _PX_TO_PT,
-        ha=horizontal,
-        va=vertical,
+        ha=label.horizontal,
+        va=label.vertical,
         usetex=False,
         parse_math=False,
     )

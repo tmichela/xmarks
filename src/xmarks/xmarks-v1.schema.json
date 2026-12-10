@@ -262,7 +262,7 @@
       "required": [],
       "additionalProperties": false
     },
-    "labelStyle": {
+    "labelStyleBase": {
       "type": "object",
       "properties": {
         "color": {
@@ -281,11 +281,50 @@
           },
           "minItems": 2,
           "maxItems": 2,
-          "description": "Offset in CSS pixels relative to the default anchor, positive right/up; overrides renderer default offset."
+          "description": "Offset in CSS pixels from the selected anchor. Positive values move right and up. Replaces the default offset."
+        }
+      }
+    },
+    "labelStyle": {
+      "$ref": "#/$defs/labelStyleBase",
+      "properties": {
+        "position": {
+          "enum": [
+            "top",
+            "bottom",
+            "left",
+            "right",
+            "top-left",
+            "top-right",
+            "bottom-left",
+            "bottom-right"
+          ],
+          "description": "Screen direction from the data anchor to the label."
         }
       },
-      "required": [],
-      "additionalProperties": false
+      "unevaluatedProperties": false
+    },
+    "frameLabelStyle": {
+      "$ref": "#/$defs/labelStyleBase",
+      "properties": {
+        "frame_edge": {
+          "enum": [
+            "start",
+            "end"
+          ],
+          "default": "end",
+          "description": "Visible frame edge. Start means bottom for a vertical mark and left for a horizontal mark."
+        },
+        "side": {
+          "enum": [
+            "negative",
+            "positive"
+          ],
+          "default": "positive",
+          "description": "Side of the rule or band midpoint. Negative means left for a vertical mark and below for a horizontal mark."
+        }
+      },
+      "unevaluatedProperties": false
     },
     "rule": {
       "type": "object",
@@ -304,7 +343,7 @@
           "description": "Plain text attached to the geometry; never interpreted as HTML."
         },
         "label_style": {
-          "$ref": "#/$defs/labelStyle"
+          "$ref": "#/$defs/frameLabelStyle"
         },
         "coord": {
           "$ref": "#/$defs/coordRef"
@@ -346,7 +385,7 @@
           "description": "Plain text attached to the geometry; never interpreted as HTML."
         },
         "label_style": {
-          "$ref": "#/$defs/labelStyle"
+          "$ref": "#/$defs/frameLabelStyle"
         },
         "coord": {
           "$ref": "#/$defs/coordRef"
