@@ -185,15 +185,21 @@ def _assert_rule_positions(native, backend, expected):
     assert positions == expected
 
 
-def test_dynamic_image_uses_marks_from_current_slice(backend):
+@pytest.mark.parametrize("source", ["callback", "dataset", "overlay"])
+def test_dynamic_image_uses_marks_from_current_slice(backend, source):
     cube = xr.DataArray(
         np.zeros((3, 4, 5)), dims=("time", "y", "x"), name="signal",
         coords={"time": [10, 20, 30], "x": range(5), "y": range(4), "edge_x": ("time", [1, 2, np.nan])},
     )
     annotate(cube).rule("x", 3).rule("x", track("edge_x")).rule("y", 1, sel={"time": 20})
-    frames = hv.DynamicMap(
-        lambda time: hv.Image(cube.sel(time=time), kdims=["x", "y"]), kdims="time",
-    ).redim.values(time=[10, 20, 30])
+    if source == "callback":
+        frames = hv.DynamicMap(
+            lambda time: hv.Image(cube.sel(time=time), kdims=["x", "y"]), kdims="time",
+        ).redim.values(time=[10, 20, 30])
+    else:
+        frames = hv.Dataset(cube).to(hv.Image, kdims=["x", "y"], dynamic=True)
+        if source == "overlay":
+            frames = frames * hv.Points([(1, 2)])
     plot = hv.renderer(backend).get_plot(frames.opts(hooks=[annotation_hook(cube)], backend=backend))
     native = _native_plot(plot, backend)
     _assert_rule_positions(native, backend, [("x", 3), ("x", 1)])

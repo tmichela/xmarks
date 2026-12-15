@@ -99,9 +99,19 @@ def _linked_source(element, variable, frame_dims):
     if dataset is None:
         return None
     source = _data_array(dataset.data, variable, frame_dims)
-    if source is not None:
+    if source is None:
+        source = _data_array(dataset.data, variable, dataset.vdims)
+    if source is None or element.data is dataset.data:
         return source
-    return _data_array(dataset.data, variable, dataset.vdims)
+
+    # Dataset.to can link every frame to the unsliced cube. Transforms such
+    # as rasterization can instead replace the variable or drop its metadata.
+    frame = _data_array(element.data, source.name, frame_dims)
+    if frame is not None and frame.name == source.name and ATTR_NAME in frame.attrs:
+        names = frame_coordinates(get_annotations(frame)["annotations"])
+        if names and names.issubset(frame.coords):
+            return frame
+    return source
 
 
 def _is_computed_histogram(element):
@@ -167,8 +177,9 @@ def annotation_hook(
     ``source_for_frame(plot, element)`` selects the DataArray or Dataset on
     every hook invocation, including frames with linked xarray data. Return
     None to clear the layer for that frame. Without a callback, the hook uses
-    the current frame's linked xarray data when available and falls back to
-    ``obj``. Use ``variable`` to select a Dataset data variable when it cannot be inferred.
+    the annotated xarray slice for selectors and tracks, falling back to the
+    linked source and then ``obj``. Use ``variable`` to select a Dataset data
+    variable when it cannot be inferred.
     Explicit ``x`` and ``y`` bindings refer to the displayed axes, including
     after axis swapping.
     """
