@@ -39,6 +39,7 @@ The README and site header use the Passband SVGs in `docs/assets/`. The original
 src/xmarks/
     __init__.py                       public exports
     api.py                            xarray metadata and fluent builder
+    _frames.py                        frame selection, overrides and track resolution
     _validation.py                    normalization and semantic validation
     xmarks-v1.schema.json             normative structural schema
     py.typed                          typing marker

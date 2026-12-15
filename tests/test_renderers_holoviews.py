@@ -3,10 +3,11 @@ import subprocess
 import sys
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 import xarray as xr
 
-from xmarks import ATTR_NAME, annotate
+from xmarks import ATTR_NAME, annotate, track
 from xmarks.renderers import AxisBinding
 from xmarks.renderers.holoviews import annotation_hook
 
@@ -182,6 +183,43 @@ def _assert_rule_positions(native, backend, expected):
             else:
                 positions.append(("y", rule.get_ydata()[0]))
     assert positions == expected
+
+
+def test_dynamic_image_uses_marks_from_current_slice(backend):
+    cube = xr.DataArray(
+        np.zeros((3, 4, 5)), dims=("time", "y", "x"), name="signal",
+        coords={"time": [10, 20, 30], "x": range(5), "y": range(4), "edge_x": ("time", [1, 2, np.nan])},
+    )
+    annotate(cube).rule("x", 3).rule("x", track("edge_x")).rule("y", 1, sel={"time": 20})
+    frames = hv.DynamicMap(
+        lambda time: hv.Image(cube.sel(time=time), kdims=["x", "y"]), kdims="time",
+    ).redim.values(time=[10, 20, 30])
+    plot = hv.renderer(backend).get_plot(frames.opts(hooks=[annotation_hook(cube)], backend=backend))
+    native = _native_plot(plot, backend)
+    _assert_rule_positions(native, backend, [("x", 3), ("x", 1)])
+    plot.update((20,))
+    _assert_rule_positions(native, backend, [("x", 3), ("x", 2), ("y", 1)])
+    plot.update((30,))
+    _assert_rule_positions(native, backend, [("x", 3)])
+    plot.update((10,))
+    _assert_rule_positions(native, backend, [("x", 3), ("x", 1)])
+
+
+@pytest.mark.parametrize("changed", ["time", "edge", "unrelated"])
+def test_overlay_only_requires_agreement_on_coordinates_used_by_marks(backend, changed):
+    source = xr.DataArray(
+        [[1, 2, 3], [4, 5, 6]], dims=("time", "energy"), name="signal",
+        coords={"time": [1, 2], "energy": [1, 2, 3], "edge": ("time", [1, 2]), "unrelated": 1},
+    )
+    annotate(source).rule("energy", track("edge")).rule("energy", 3, sel={"time": 1})
+    first = source.sel(time=1)
+    second = first.assign_coords({changed: 2})
+    overlay = hv.Curve(first, label="First") * hv.Curve(second, label="Second")
+    plot = hv.renderer(backend).get_plot(
+        overlay.opts(hooks=[annotation_hook(_curve(200))], backend=backend)
+    )
+    expected = [("x", 1), ("x", 3)] if changed == "unrelated" else [("x", 200), ("y", 15)]
+    _assert_rule_positions(_native_plot(plot, backend), backend, expected)
 
 
 @pytest.mark.parametrize("invert", [False, True])

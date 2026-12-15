@@ -186,6 +186,8 @@ def _coordinate_inputs(annotation, da):
     if not isinstance(annotation, Mapping):
         return annotation
     a = dict(annotation)
+    if "sel" in a:
+        a["sel"] = _selector_inputs(a["sel"], da)
     kind = _unpack(a.get("type"))
     if not isinstance(kind, str):
         return a
@@ -267,17 +269,60 @@ def _axis_kind(da: xr.DataArray, coord: str) -> str:
     raise AnnotationError(f"coordinate {coord!r} has unsupported dtype {dtype}; v1 supports numeric, datetime64, timedelta64")
 
 
-def _converted_column(values: list, coord: str, da: xr.DataArray | None, *, ellipse: bool = False) -> list[Fraction]:
-    kind = _axis_kind(da, coord) if da is not None else ("datetime" if isinstance(values[0], str) else "numeric")
+def _selector_inputs(sel, da):
+    if not isinstance(sel, Mapping) or not sel:
+        raise AnnotationError("sel must be a nonempty mapping of coordinate names to labels")
+    return {name: _coordinate_value(value, name, da) for name, value in sel.items()}
+
+
+def _frame_kind(da, name):
+    if name not in da.coords or name == "$value":
+        raise AnnotationError(f"frame selection and tracks require an explicit coordinate {name!r}")
+    return _axis_kind(da, name)
+
+
+def _selector_value(name, value, da=None):
+    if not name or name == "$value" or isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise AnnotationError(f"invalid selector {name!r}: {value!r}")
+    if da is not None and (_frame_kind(da, name) == "datetime") != isinstance(value, str):
+        raise AnnotationError(f"selector does not match the dtype of {name!r}")
+    # Keep instants distinct from numeric labels even without an array.
+    return ("datetime", _timestamp(value)) if isinstance(value, str) else value
+
+
+def _selector_key(sel, da=None):
+    """Canonical, order-independent identity for duplicate checks and removal."""
+    return frozenset((name, _selector_value(name, value, da)) for name, value in sel.items())
+
+
+def _check_track(value, kind, da):
+    if da is None:
+        return
+    name = value["track"]
+    actual = _frame_kind(da, name)
+    if actual != kind and not (kind == "duration" and actual == "numeric"):
+        raise AnnotationError(f"track {name!r} has incompatible dtype for {kind} geometry")
+
+
+def _converted_column(values: list, coord: str, da: xr.DataArray | None, *, ellipse: bool = False) -> list[Fraction | None]:
+    literal = next((v for v in values if not isinstance(v, dict)), None)
+    kind = _axis_kind(da, coord) if da is not None else ("datetime" if isinstance(literal, str) else "numeric")
     if ellipse and kind != "numeric":
         raise AnnotationError("ellipses require two numeric coordinate axes")
-    if kind == "datetime":
-        if not all(isinstance(v, str) for v in values):
-            raise AnnotationError(f"coordinate {coord!r} requires RFC 3339 timestamps")
-        return [_timestamp(v) for v in values]
-    if any(isinstance(v, str) for v in values):
-        raise AnnotationError(f"coordinate {coord!r} requires numbers (seconds for durations)")
-    return [Fraction(v) for v in values]
+    result = []
+    for value in values:
+        if isinstance(value, dict):
+            _check_track(value, kind, da)
+            result.append(None)  # Only the selected frame has a concrete value.
+        elif kind == "datetime":
+            if not isinstance(value, str):
+                raise AnnotationError(f"coordinate {coord!r} requires RFC 3339 timestamps")
+            result.append(_timestamp(value))
+        elif isinstance(value, str):
+            raise AnnotationError(f"coordinate {coord!r} requires numbers (seconds for durations)")
+        else:
+            result.append(Fraction(value))
+    return result
 
 
 def _orientation(a, b, c):
@@ -338,7 +383,7 @@ def _validate_geometry(a: dict, da: xr.DataArray | None) -> None:
     if typ in {"rule", "band"}:
         vals = [a["value"]] if typ == "rule" else a["range"]
         column = _converted_column(vals, a["coord"], da)
-        if typ == "band" and column[0] >= column[1]:
+        if typ == "band" and None not in column and column[0] >= column[1]:
             raise AnnotationError("band range must be strictly increasing")
         return
     if typ in {"point", "text"}:
@@ -349,18 +394,59 @@ def _validate_geometry(a: dict, da: xr.DataArray | None) -> None:
         positions = a["bounds"]
     elif typ == "ellipse":
         positions = [a["center"]]
+        for value in (*a["radii"], a.get("angle_deg", 0)):
+            if isinstance(value, dict):
+                _check_track(value, "numeric", da)
+        if any(not isinstance(r, dict) and r <= 0 for r in a["radii"]):
+            raise AnnotationError("ellipse radii must be positive")
     else:
         positions = a["vertices"]
     columns = [_converted_column([p[i] for p in positions], coord, da, ellipse=typ == "ellipse") for i, coord in enumerate(a["coords"])]
-    points = list(zip(*columns))
-    if typ == "rectangle" and any(col[0] >= col[1] for col in columns):
+    if typ == "rectangle" and any(None not in col and col[0] >= col[1] for col in columns):
         raise AnnotationError("rectangle bounds must strictly increase in both coordinates")
+    if any(None in col for col in columns):
+        return  # Validate the completed geometry after resolving tracks.
+    points = list(zip(*columns))
     if typ in {"segment", "arrow"} and points[0] == points[1]:
         raise AnnotationError(f"{typ} endpoints must be distinct")
     if typ == "polygon":
         _validate_polygon(points)
     if typ == "polyline" and any(a == b for a, b in pairwise(points)):
         raise AnnotationError("polyline consecutive vertices must be distinct")
+
+
+def _validate_annotations(annotations, da):
+    """Validate geometry and cross-entry constraints after schema validation."""
+    series = {}
+    inherited = []
+    for i, a in enumerate(annotations):
+        try:
+            _validate_geometry(a, da)
+            axes = a["coords"] if "coords" in a else [a["coord"]]
+            sel = a.get("sel", {})
+            if sel.keys() & axes:
+                raise AnnotationError("a selector cannot also be a geometry axis")
+            key = _selector_key(sel, da)
+            if "id" not in a:
+                continue
+            name = a["id"]
+            signature = (a["type"], axes)
+            previous, definitions = series.setdefault(name, (signature, {}))
+            if key in definitions:
+                raise AnnotationError(f"duplicate annotation id {name!r} for the same selection")
+            if signature != previous:
+                raise AnnotationError(f"annotation id {name!r} must use the same type and axes")
+            definitions[key] = a
+            if "label_style" in a and "label" not in a:
+                inherited.append((i, definitions, key))
+        except AnnotationError as exc:
+            raise AnnotationError(f"/annotations/{i}: {exc}") from exc
+
+    # A parent can appear later in the document. Its selector must match
+    # everywhere the child applies, not just on a subset of frames.
+    for i, definitions, key in inherited:
+        if not any(parent < key and "label" in a for parent, a in definitions.items()):
+            raise AnnotationError(f"/annotations/{i}: label_style requires a label or an inherited label")
 
 
 def validated(document: Mapping, da: xr.DataArray | None = None) -> dict:
@@ -375,16 +461,7 @@ def validated(document: Mapping, da: xr.DataArray | None = None) -> dict:
     if err is not None:
         location = "/" + "/".join(map(str, err.absolute_path))
         raise AnnotationError(f"{location}: {err.message}")
-    ids: set[str] = set()
-    for i, a in enumerate(doc["annotations"]):
-        try:
-            if "id" in a:
-                if a["id"] in ids:
-                    raise AnnotationError(f"duplicate annotation id {a['id']!r}")
-                ids.add(a["id"])
-            _validate_geometry(a, da)
-        except AnnotationError as exc:
-            raise AnnotationError(f"/annotations/{i}: {exc}") from exc
+    _validate_annotations(doc["annotations"], da)
     return doc
 
 

@@ -52,7 +52,9 @@ To persist a whole Dataset, use `ds.to_netcdf(...)` and `xr.open_dataset(...)`; 
 
 ## Storage representation
 
-`attrs["xmarks"]` is a compact JSON string, ASCII-escaped for compatibility with NetCDF attribute encodings. Unicode labels round-trip through JSON decoding. The document contains version, geometry, styling and optional IDs; no Python objects or binary plotting state are serialized.
+`attrs["xmarks"]` is a compact JSON string, ASCII-escaped for compatibility with NetCDF attribute encodings. Unicode labels round-trip through JSON decoding. The document stores frame selectors and references to tracked geometry alongside the other annotation fields.
+
+For [image stacks](images.md#image-stacks), save the full array with its coordinates. Track samples live in ordinary xarray coordinates, so the JSON size stays constant as the track grows. After reopening the file, use `resolve_annotations(restored.sel(time=20))` to inspect one frame or `get_annotations(restored)` to read all definitions.
 
 HDF5 readers can access the attribute directly on the relevant data-variable dataset. JSON-only clients can use the [schema](../reference/schema.md) without importing the Python library. They must still implement semantic validation and coordinate resolution if needed.
 

@@ -29,6 +29,12 @@ Bokeh supports Canvas, SVG, and WebGL figures. Annotation lines and markers use 
 | `layer.remove()` | Detaches the owned geometry and labels. Repeated removal is safe. |
 | `layer.skipped` | Diagnostics for annotations that could not be displayed. Each entry has a zero-based document `index`, annotation `type`, optional `id` and `reason`. |
 
+## Frame updates
+
+Pass the plotted slice to the adapter, for example `layer = render_annotations(ax, cube.sel(time=20))`. When the displayed image changes, call `layer.update(cube.sel(time=30))`. Each update resolves selectors, overrides and tracked geometry using the slice's scalar coordinates. The layer manages only the marks. See [changing the displayed frame](../tutorials/images.md#change-the-displayed-frame) for a complete example.
+
+Nonmatching definitions, overridden marks and missing track samples (`NaN` or `NaT`) produce no diagnostics. If a needed coordinate is absent or still has dimensions, or the resolved geometry is invalid, the adapter omits the affected mark and records the reason in `layer.skipped`. Its index refers to the original document.
+
 ## Displayed axes
 
 The adapters use explicit `x` and `y` bindings first, followed by reliable dimension names from a plotting integration. The defaults for a one-dimensional variable are its dimension on x and `$value` on y. For a two-dimensional variable, the last dimension goes on x and the first goes on y. If a single explicit binding uses the other axis's default reference, the remaining default reference moves to the other axis. Supply explicit references for custom layouts or when there is no unambiguous default. Axis titles and sampled values play no part in choosing a mapping.
@@ -51,7 +57,7 @@ On Bokeh overlays with `multi_y=True`, attach the hook to the curve whose range 
 
 For a hook on the entire overlay, an axis can be inferred when the active subplots agree on its dimension. If they disagree, or HoloViews reports a missing or compound dimension, marks that need that axis are skipped. Supply an explicit binding to map that coordinate to the displayed axis.
 
-On each overlay frame, the hook looks for the selected variable in the active members’ linked xarray data, giving priority to members that plot it. If their annotation documents or axis metadata disagree, or no member supplies the variable, the hook uses the supplied object. Use `source_for_frame` to choose a source explicitly.
+On each overlay frame, the hook looks for the selected variable in the active members’ linked xarray data, giving priority to members that plot it. If their annotation documents, axis metadata or scalar coordinates used by selectors and tracks disagree, or no member supplies the variable, the hook uses the supplied object. Use `source_for_frame` to choose a slice explicitly.
 
 For Dataset-backed curves and scatter plots, the hook uses the plotted value dimension to select the annotated variable, including when hvPlot adds hover columns. In a dynamic overlay, the curve's annotations disappear when a frame omits that curve and return when it reappears. With a Bokeh legend's `click_policy="hide"`, hiding or showing a curve also hides or shows its rules and labels in standalone HTML.
 
@@ -62,5 +68,5 @@ For computed histograms, the sampled variable supplies annotations along the bin
 - Annotations follow zoom, pan and axis reversal. Rules and bands span the visible frame along their unrestricted axis.
 - Data ranges come from scientific plot data, including on subsequent autoscale calls. Annotation geometry and labels are drawn separately from rasterized scientific data.
 - Geometry follows document order, with later geometry drawn on top. Labels are drawn above geometry. See [styles and labels](styles.md) for CSS pixel units, label anchors and offsets.
-- A valid annotation with a missing axis, incompatible coordinate or failing conversion is skipped and reported. Malformed metadata and unsupported versions raise a validation error. In v1, a mark is eligible for every compatible slice of its owner.
+- A valid annotation with a missing axis, incompatible coordinate or failing conversion is skipped and reported. Malformed metadata and unsupported versions raise a validation error.
 - On log axes, an annotation with geometry outside the positive domain is skipped. Segments between transformed vertices are straight chords in display space. Ellipses are sampled in the original scientific coordinate plane before the adapter swaps axes or applies conversions.

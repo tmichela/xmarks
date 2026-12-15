@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING
 
 import xarray as xr
 
+from .._frames import frame_coordinates
 from .._validation import ATTR_NAME, AnnotationError, target
+from ..api import get_annotations
 from ._common import AnnotationLayer, AxisBinding
 
 if TYPE_CHECKING:
@@ -67,6 +69,29 @@ def _annotation_source_key(source):
         source.name, source.dims, source.dtype, frozenset(source.coords.dtypes.items()),
         ATTR_NAME in source.attrs, document if isinstance(document, str) else None,
     )
+
+
+def _shared_source(sources):
+    if not sources:
+        return None
+    first, *others = sources
+    if not others:
+        return first
+    key = _annotation_source_key(first)
+    if any(_annotation_source_key(other) != key for other in others):
+        return None
+
+    # Slices of the same array carry identical documents. Compare only the
+    # scalar coordinates that can change the marks in this frame.
+    for name in frame_coordinates(get_annotations(first)["annotations"]):
+        if name not in first.coords:
+            continue
+        coord = first.coords[name].variable
+        for other in others:
+            candidate = other.coords[name].variable
+            if (coord.ndim == 0 or candidate.ndim == 0) and not coord.equals(candidate):
+                return None
+    return first
 
 
 def _linked_source(element, variable, frame_dims):
@@ -172,20 +197,16 @@ def annotation_hook(
             if fallback is not None:
                 selected = fallback.name
 
-        linked, plotted = {}, {}
+        linked, plotted = [], []
         for member in element.traverse(specs=[Element]):
             dims = source_dims(member)
             source = _linked_source(member, selected, dims)
             if source is None or (selected is not None and source.name != selected):
                 continue
-            key = _annotation_source_key(source)
-            linked[key] = source
+            linked.append(source)
             if any(dim.name == source.name for dim in dims):
-                plotted[key] = source
-        candidates = plotted or linked
-        if len(candidates) == 1:
-            return next(iter(candidates.values()))
-        return None
+                plotted.append(source)
+        return _shared_source(plotted or linked)
 
     def render_frame(plot, element, previous):
         backend = plot.renderer.backend

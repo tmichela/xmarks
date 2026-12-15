@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from xmarks import ATTR_NAME, AnnotationError, annotate
+from xmarks import ATTR_NAME, AnnotationError, annotate, track
 from xmarks.renderers import AxisBinding
 from xmarks.renderers._common import create_layer
 
@@ -72,6 +72,81 @@ def test_unresolved_and_duplicate_bindings():
     with pytest.raises(AnnotationError, match="distinct"):
         _render(da, x="c", y="c")
     assert _render(da, x="c", y="b")[1][0].values == (1,)
+
+
+def test_frame_marks_update_from_dataset_slices():
+    cube = xr.DataArray(
+        np.zeros((3, 4, 5)), dims=("time", "y", "x"), name="signal",
+        coords={"time": [10, 20, 30], "edge_x": ("time", [1, 2, np.nan])},
+    ).to_dataset()
+    (annotate(cube, variable="signal")
+     .rule("x", 10)
+     .rule("x", track("edge_x"), id="edge", label="Edge", stroke_color="#003366")
+     .rule("x", 15, id="edge", sel={"time": 20})
+     .point(("x", "y"), (2, 3), sel={"time": 30}))
+
+    layer, items, _ = _render(cube.isel(time=0), variable="signal")
+    assert layer.skipped == ()
+    assert [a.values for a in items] == [(10,), (1,)]
+    layer.update(cube.sel(time=20))
+    assert layer.skipped == ()
+    assert [a.values for a in items] == [(10,), (15,)]
+    assert items[1].label.text == "Edge"
+    assert items[1].label.anchor == (15, None)
+    assert items[1].style["stroke_color"] == "#003366"
+    layer.update(cube.sel(time=30))
+    assert layer.skipped == ()
+    rule, point = items
+    assert rule.values == (10,)
+    assert point.points == ((2, 3),)
+
+
+def test_frame_skips_use_original_indices_and_winning_definition():
+    cube = xr.DataArray(
+        np.zeros((2, 4, 5)), dims=("time", "y", "x"),
+        coords={"time": [10, 20], "edge_x": ("time", [1, 2])},
+    )
+    (annotate(cube)
+     .rule("x", 10, sel={"time": 10})
+     .rule("x", 2, id="limit")
+     .rule("x", 0, id="limit", sel={"time": 20})
+     .rule("x", track("edge_x"), id="edge"))
+    layer, items, _ = _render(cube.sel(time=20).drop_vars("edge_x"), x=AxisBinding("x", lambda v: 1 / v))
+    assert items == []
+    assert [(s.index, s.id) for s in layer.skipped] == [(2, "limit"), (3, "edge")]
+    assert "conversion" in layer.skipped[0].reason
+    assert "edge_x" in layer.skipped[1].reason
+    layer.update(cube.sel(time=10))
+    assert [a.values for a in items] == [(0.1,), (0.5,), (1,)]
+    assert layer.skipped == ()
+
+
+def test_unresolved_selector_skips_only_the_local_mark():
+    cube = xr.DataArray(np.zeros((2, 4, 5)), dims=("time", "y", "x"), coords={"time": [10, 20]})
+    annotate(cube).rule("y", 2, sel={"time": 20})
+    # There is no need to infer display axes until a mark applies.
+    layer, items, _ = _render(cube)
+    assert items == []
+    assert "time" in layer.skipped[0].reason
+    annotate(cube).rule("x", 10)
+    for source in (cube, cube.sel(time=20, drop=True)):
+        layer, items, _ = _render(source, x="x", y="y")
+        assert [a.values for a in items] == [(10,)]
+        skipped, = layer.skipped
+        assert skipped.index == 0
+        assert "time" in skipped.reason
+
+
+def test_invalid_tracked_geometry_recovers_on_next_frame():
+    stack = xr.DataArray([[1], [2]], dims=("time", "x"), coords={"upper": ("time", [0, 3])})
+    annotate(stack).rule("x", 1).band("x", (1, track("upper")), id="window")
+    layer, items, _ = _render(stack.isel(time=0))
+    assert [a.values for a in items] == [(1,)]
+    skipped, = layer.skipped
+    assert skipped.id == "window" and "strictly increasing" in skipped.reason
+    layer.update(stack.isel(time=1))
+    assert layer.skipped == ()
+    assert [a.values for a in items] == [(1,), (1, 3)]
 
 
 def test_decreasing_conversion_and_scientific_ellipse_rotation():

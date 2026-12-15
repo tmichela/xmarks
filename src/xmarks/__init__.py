@@ -5,8 +5,13 @@ from .api import (
     annotate,
     clear_annotations,
     get_annotations,
+    resolve_annotations,
     set_annotations,
+    track,
     validate_annotations,
 )
 
-__all__ = ["ATTR_NAME", "VERSION", "AnnotationError", "Annotator", "annotate", "clear_annotations", "get_annotations", "schema", "set_annotations", "validate_annotations"]
+__all__ = [
+    "ATTR_NAME", "VERSION", "AnnotationError", "Annotator", "annotate", "clear_annotations",
+    "get_annotations", "resolve_annotations", "schema", "set_annotations", "track", "validate_annotations",
+]

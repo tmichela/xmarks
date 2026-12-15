@@ -22,15 +22,19 @@ Yes, select an existing data variable via `variable=`. V1 does not define annota
 
 ## Why is my coordinate rejected?
 
-Check its exact name and dtype. A dimension without explicit coordinates is allowed; string/categorical, boolean, complex and object-valued coordinates are not supported. Use `get_annotations(obj, validate_coords=True)` to diagnose stale coordinate references. See [coordinates](reference/coordinates.md).
+Check its exact name and dtype. An axis can use an implicit dimension index. Selectors and tracks require explicit coordinates. String/categorical, boolean, complex and object-valued coordinates are unsupported. Use `get_annotations(obj, validate_coords=True)` to diagnose stale coordinate references. See [coordinates](reference/coordinates.md).
 
 ## Why is my duration annotation in the wrong place?
 
 Raw numeric duration values represent seconds, not the dtype resolution. Pass `np.timedelta64(5, "ns")` to store five nanoseconds as `5e-9` seconds. Use an [axis binding](reference/rendering.md#displayed-axes) when the plot uses a different duration scale.
 
-## What happens when I slice, rename or convert units?
+## How do I show a mark on just one frame?
 
-Xarray may retain or drop attributes. Retained metadata is not remapped automatically. Coordinate validation detects missing names and unsupported dtypes, not changes in numeric units. Update geometry explicitly if its meaning changes. There are no per-slice selectors in v1.
+Write `annotate(cube).rule("x", 10, sel={"time": 20})` on the full array and pass `cube.sel(time=20)` to the renderer. Omit `sel` for a rule shared by every frame. For a position that changes on most frames, use a [track](tutorials/images.md#image-stacks).
+
+## What happens when I rename coordinates or convert units?
+
+Xarray may retain or drop attributes. Update retained references, selector labels and geometry explicitly when their meaning changes. Validation catches missing coordinates and incompatible dtypes. Numeric unit changes may go undetected.
 
 ## Can I use an annotation as an analysis mask?
 
@@ -46,7 +50,7 @@ Read valid-but-stale metadata with `get_annotations(obj)` (coordinate checking d
 
 ## Is this safe for lazy arrays or concurrent writers?
 
-Coordinate validation only inspects metadata; it does not load the array values. Individual metadata writes are atomic with respect to validation, not a synchronization mechanism. Concurrent modifications to the same object's attributes or file are not synchronized.
+Coordinate validation only inspects metadata. Resolving a frame reads scalar coordinates used by selectors and tracks. A failed validation leaves the previous attribute intact. Concurrent modifications to the same object's attributes or file are not synchronized.
 
 ## Can I use any color or arbitrary HTML labels?
 

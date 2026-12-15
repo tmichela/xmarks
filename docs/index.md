@@ -25,6 +25,7 @@ The format is a project-defined convention, not a standardized CF or NeXus annot
 | Install and create your first annotations | [Getting started](getting-started.md) |
 | Thresholds, bands and peaks | [Spectra and time series](tutorials/spectra.md) |
 | Circles, masks and detector regions | [Images and regions of interest](tutorials/images.md) |
+| Mark individual frames or follow a moving feature | [Image stacks](tutorials/images.md#image-stacks) |
 | Render annotations on an existing plot | [Rendering tutorial and gallery](tutorials/rendering.md) |
 | Store metadata alongside data | [Datasets and persistence](tutorials/persistence.md) |
 | Read, edit or validate documents | [Editing and validating](tutorials/editing.md) |

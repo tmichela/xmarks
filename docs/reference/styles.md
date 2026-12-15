@@ -32,7 +32,7 @@ Exact marker area, dash spacing and anti-aliasing can vary by backend. Cross mar
 
 ## Labels
 
-Every geometry can have an optional nonempty `label`; `text` requires one. Adapters display labels as literal plain text. `label_style` is allowed only with a label.
+Every geometry can have a nonempty `label`, and `text` requires one. Adapters display labels as literal plain text. A [frame override](schema.md#frame-definitions) can inherit the label and change individual properties of `style` and `label_style`.
 
 | Label property | Allowed values | Default |
 | --- | --- | --- |

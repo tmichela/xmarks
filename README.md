@@ -81,6 +81,31 @@ ds = xr.Dataset({"spectrum": spectrum, "image": image})
 annotate(ds, variable="image").circle(("x", "y"), (128, 128), 25)
 ```
 
+### Image stacks
+
+Annotate the whole stack once. Here the reference line sits at x=10 on every frame except time 20, where it moves to x=12 and keeps its label. The point follows a measured position.
+
+```python
+import numpy as np
+import xarray as xr
+from xmarks import annotate, resolve_annotations, track
+
+cube = xr.DataArray(
+    np.zeros((3, 32, 32)), dims=("time", "y", "x"),
+    coords={"time": [10, 20, 30], "peak_x": ("time", [14, 17, 19])},
+)
+(annotate(cube)
+ .rule("x", 10, id="ref", label="Reference")
+ .rule("x", 12, id="ref", sel={"time": 20})
+ .point(("x", "y"), (track("peak_x"), 8)))
+
+frame = cube.sel(time=20)
+reference, peak = resolve_annotations(frame)["annotations"]
+assert reference["value"] == 12 and peak["at"] == [17, 8]
+```
+
+Pass the slice directly to `render_annotations`. See [image stacks](https://tmichela.github.io/xmarks/tutorials/images/#image-stacks) for frame-specific marks, missing samples and layer updates.
+
 ### Save to NetCDF/HDF5
 
 ```python

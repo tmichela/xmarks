@@ -28,7 +28,7 @@ Coordinates are not array offsets unless the dimension has no coordinate. An exp
 
 ## Time and duration
 
-Use temporal objects only for coordinate positions, including range endpoints and vertices. Match each component of a position to its axis. For example, a point on `("time", "$value")` can pair a timestamp with a numeric intensity. Ellipse centers, radii and angles require numbers. Use the declared types for metadata such as IDs, labels, style widths and opacity.
+Use temporal objects for frame selectors and coordinate positions, including range endpoints and vertices. Match each component of a position to its axis. For example, a point on `("time", "$value")` can pair a timestamp with a numeric intensity. Ellipse centers, radii and angles require numbers. Use the declared types for metadata such as IDs, labels, style widths and opacity.
 
 NumPy datetimes and naive Python or pandas timestamps use UTC. A timezone-aware datetime is converted to the equivalent UTC instant. A Python date means midnight UTC. Timestamp strings must include `Z` or a numeric UTC offset, and the supplied offset is preserved. Range comparisons use the absolute instant, including fractional seconds. Years must be between 0001 and 9999. Leap seconds and `NaT` are invalid.
 
@@ -45,9 +45,17 @@ v(t) = c_v + a*cos(t)*sin(theta) + b*sin(t)*cos(theta)
 
 where `t` ranges from 0 to 2π. This is a rotation in the stored numeric coordinate plane; it does not imply a physical rotation if the two axes have incompatible units or scales. To preserve this geometry across different display scales, an adapter may sample the boundary and draw a polygon. Native ellipse implementations must be checked for equivalent behaviour, especially with logarithmic axes, reversed axes and swapped axes.
 
+## Frame selectors and tracks
+
+An annotation without `sel` applies to every compatible view. A selector such as `sel={"time": 20, "channel": 1}` requires both labels to match the scalar coordinates retained on a slice. Matching is exact, with timestamps compared as UTC instants and durations expressed in seconds. There is no nearest-match search or interpolation. Use explicit coordinates for selectors and tracks. Neither `$value` nor an implicit dimension index supplies a frame label. A selector cannot name a geometry axis of the same mark.
+
+For `time=[10, 20, 30]`, both `cube.sel(time=20)` and `cube.isel(time=1)` retain the scalar label `20`. Reordering the stack preserves that association. A selection with `drop=True` discards the scalar coordinate, while `cube.isel(time=[1])` retains a dimension of length one. Use scalar indexing without `drop=True` for [frame rendering](rendering.md#frame-updates).
+
+A track such as `track("peak_x")` reads an existing coordinate that becomes scalar on the selected frame. That coordinate can depend on one or several dimensions. Its values must use the geometry's units. Use numeric coordinates for numeric axes, `datetime64` coordinates for timestamps, and `timedelta64` coordinates or numeric seconds for durations. A `NaN` or `NaT` sample hides the whole mark for that frame. See [image stacks](../tutorials/images.md#image-stacks).
+
 ## Slicing and transformations
 
-V1 has no slice selectors or per-frame conditions. An annotation is intended for every compatible view of its owner. A renderer should skip a geometry when its referenced coordinate is not displayed on the relevant Cartesian axis. A coordinate can exist in the object but not be a plotted axis (for example a scalar coordinate left after slicing or a multidimensional auxiliary coordinate).
+The renderer skips geometry whose axis is absent from the plot. A scalar coordinate retained after slicing can identify a frame even though it is no longer a plotted axis.
 
 Xarray operations may preserve or discard attributes. Even when preserved, annotations are not automatically remapped by operations such as `rename`, `assign_coords`, resampling, unit conversion or changing the meaning of `$value`. Validate after transformations; update the document explicitly when the coordinate values change. Numeric dtype checks cannot detect a change of physical units.
 
