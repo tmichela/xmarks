@@ -153,6 +153,14 @@ def test_duration_selectors_use_seconds(cube):
     assert len(resolve_annotations(cube.isel(time=2))["annotations"]) == 1
 
 
+def test_duration_selector_distinguishes_adjacent_nanoseconds(cube):
+    seconds = 100_000_000
+    times = np.timedelta64(seconds, "s") + np.arange(-1, 2).astype("timedelta64[ns]")
+    cube = cube.assign_coords(time=times)
+    annotate(cube).rule("x", 10, sel={"time": seconds})
+    assert [len(resolve_annotations(cube.isel(time=i))["annotations"]) for i in range(3)] == [0, 1, 0]
+
+
 @pytest.mark.parametrize("engine", ["scipy", "h5netcdf"])
 def test_frame_dataset_round_trip(cube, tmp_path, engine):
     pytest.importorskip(engine)

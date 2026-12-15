@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from fractions import Fraction
 
 import numpy as np
 import xarray as xr
@@ -9,6 +10,7 @@ import xarray as xr
 from ._validation import (
     AnnotationError,
     _coordinate_value,
+    _duration_seconds,
     _frame_kind,
     _selector_value,
     _validate_geometry,
@@ -44,6 +46,8 @@ def _sample(da, name):
     raw = coord.values[()]
     if np.isnan(raw):  # Also true for NumPy NaT.
         return None
+    if isinstance(raw, np.timedelta64):
+        return _duration_seconds(raw)
     return normalize(_coordinate_value(raw, name, da))
 
 
@@ -53,7 +57,15 @@ def _matches(da, sel, sample):
     for name, expected in sel.items():
         try:
             actual = sample(name)
-            if actual is None or _selector_value(name, expected, da) != _selector_value(name, actual):
+            if actual is None:
+                return False
+            label = _selector_value(name, expected, da)
+            if isinstance(actual, Fraction):
+                # Compare the stored decimal seconds with the exact duration ticks.
+                label = Fraction(str(label))
+            else:
+                actual = _selector_value(name, actual)
+            if label != actual:
                 return False
         except AnnotationError as exc:
             error = exc
@@ -88,7 +100,7 @@ def _resolve_tracks(da, mark, sample):
         value = sample(container[key]["track"])
         if value is None:
             return None
-        container[key] = value
+        container[key] = float(value) if isinstance(value, Fraction) else value
     _validate_geometry(mark, da)
     return mark
 

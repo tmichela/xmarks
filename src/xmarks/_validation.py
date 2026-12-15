@@ -62,14 +62,14 @@ _SECONDS_PER_TICK = {
 _TEMPORAL_TYPES = (date, timedelta, np.datetime64, np.timedelta64)
 
 
-def _duration_seconds(value: timedelta | np.timedelta64) -> float:
+def _duration_seconds(value: timedelta | np.timedelta64) -> Fraction:
     if isinstance(value, timedelta):
         if hasattr(value, "to_timedelta64"):
             # pandas Timedelta carries fractional microseconds outside the
             # inherited Python timedelta fields.
             value = value.to_timedelta64()
         else:
-            return value / timedelta(seconds=1)
+            return Fraction(value // timedelta(microseconds=1), 10**6)
     if np.isnat(value):
         raise AnnotationError("NaT is not a valid annotation value")
     unit, step = np.datetime_data(value.dtype)
@@ -78,7 +78,7 @@ def _duration_seconds(value: timedelta | np.timedelta64) -> float:
     if unit not in _SECONDS_PER_TICK:
         raise AnnotationError("duration requires a fixed time unit")
     ticks = int(value.view("i8")) * step
-    return float(ticks * _SECONDS_PER_TICK[unit])
+    return Fraction(ticks) * _SECONDS_PER_TICK[unit]
 
 
 def _numpy_timestamp(value: np.datetime64) -> str:
@@ -115,7 +115,7 @@ def _coordinate_value(value, coord, da):
     if isinstance(value, (np.timedelta64, timedelta)):
         if da is not None and _axis_kind(da, coord) != "duration":
             raise AnnotationError(f"duration input requires a timedelta64 coordinate, got {coord!r}")
-        return _duration_seconds(value)
+        return float(_duration_seconds(value))
     if isinstance(value, np.datetime64):
         return _numpy_timestamp(value)
     if isinstance(value, datetime):
