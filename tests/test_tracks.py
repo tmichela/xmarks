@@ -79,6 +79,19 @@ def test_temporal_tracks_and_missing_samples():
     assert [a["value"] for a in resolve_annotations(da.isel(frame=1))["annotations"]] == [2.5]
 
 
+@pytest.mark.parametrize("order", [("start", "end"), ("end", "start")])
+def test_missing_sample_hides_partially_selected_segment_in_either_order(order):
+    da = xr.DataArray([[1], [2]], dims=("channel", "x"), coords={"channel": [1, 2], "pos": np.nan})
+    endpoints = {"start": [track("channel"), 0], "end": [track("pos"), 1]}
+    annotate(da).add({
+        "type": "segment", "coords": ["x", "$value"],
+        **{key: endpoints[key] for key in order},
+    })
+    assert resolve_annotations(da)["annotations"] == []
+    with pytest.raises(AnnotationError, match="'channel' must be scalar"):
+        resolve_annotations(da.assign_coords(pos=3.0))
+
+
 @pytest.mark.parametrize("source", ["missing", "frame", "wrong_type", "", "$value", 42])
 def test_track_requires_compatible_coordinate(source):
     da = xr.DataArray([[1]], dims=("frame", "x"), coords={"wrong_type": ("frame", [np.datetime64("2025-01-01")])})

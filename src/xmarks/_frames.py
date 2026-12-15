@@ -96,11 +96,19 @@ def _resolve_tracks(da, mark, sample):
     if not slots:
         return mark
     _validate_geometry(mark, da)  # Check the source dtypes before substitution.
+    # A missing sample hides the mark even if another track is unresolved.
+    error = None
     for container, key in slots:
-        value = sample(container[key]["track"])
+        try:
+            value = sample(container[key]["track"])
+        except AnnotationError as exc:
+            error = exc
+            continue
         if value is None:
             return None
         container[key] = float(value) if isinstance(value, Fraction) else value
+    if error is not None:
+        raise error
     _validate_geometry(mark, da)
     return mark
 
