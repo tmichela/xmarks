@@ -34,7 +34,9 @@ builder.remove("edge")
 assert len(builder.document["annotations"]) == 3
 ```
 
-`remove` operates on an explicit ID; it raises `KeyError` if absent. IDs are optional and unique within each document. For annotations with no ID, edit the detached document and save it again. `clear_annotations(da)` or `builder.clear()` removes the entire attribute, including malformed metadata. Reading absent metadata returns `{"version": 1, "annotations": []}`.
+`remove` operates on an explicit ID and raises `KeyError` if absent. On an [image stack](images.md#image-stacks), `builder.remove("edge", sel={"time": 20})` removes only the override at time 20, restoring the shared rule if one exists. `builder.remove("edge")` removes the entire series. For annotations with no ID, edit the detached document and save it again.
+
+`clear_annotations(da)` or `builder.clear()` removes the entire attribute, including malformed metadata. Reading absent metadata returns `{"version": 1, "annotations": []}`.
 
 ## Atomic edits
 

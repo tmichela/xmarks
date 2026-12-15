@@ -10,4 +10,4 @@ xmarks defines a v1 annotation format and provides metadata management, validati
 
 ## Deferred features
 
-Interactive annotation editing, categorical coordinate semantics, per-slice selectors, coordinate-unit metadata, external references to large geometry, arbitrary coordinate systems, conditional annotations, and additional schema versions are outside the current scope. Store dense masks, fitted curves and measured contours as scientific data variables.
+Interactive annotation editing, categorical coordinate semantics, range selectors, coordinate-unit metadata, arbitrary coordinate systems, conditional expressions and additional schema versions are outside the current scope. Use [coordinate tracks](../tutorials/images.md#image-stacks) for changing positions. Store dense masks, fitted curves and measured contours as scientific data variables.

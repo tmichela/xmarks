@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING
 
 import xarray as xr
 
+from .._frames import frame_coordinates
 from .._validation import ATTR_NAME, AnnotationError, target
+from ..api import get_annotations
 from ._common import AnnotationLayer, AxisBinding
 
 if TYPE_CHECKING:
@@ -69,14 +71,47 @@ def _annotation_source_key(source):
     )
 
 
+def _shared_source(sources):
+    if not sources:
+        return None
+    first, *others = sources
+    if not others:
+        return first
+    key = _annotation_source_key(first)
+    if any(_annotation_source_key(other) != key for other in others):
+        return None
+
+    # Slices of the same array carry identical documents. Compare only the
+    # scalar coordinates that can change the marks in this frame.
+    for name in frame_coordinates(get_annotations(first)["annotations"]):
+        if name not in first.coords:
+            continue
+        coord = first.coords[name].variable
+        for other in others:
+            candidate = other.coords[name].variable
+            if (coord.ndim == 0 or candidate.ndim == 0) and not coord.equals(candidate):
+                return None
+    return first
+
+
 def _linked_source(element, variable, frame_dims):
     dataset = getattr(element, "dataset", None)
     if dataset is None:
         return None
     source = _data_array(dataset.data, variable, frame_dims)
-    if source is not None:
+    if source is None:
+        source = _data_array(dataset.data, variable, dataset.vdims)
+    if source is None or element.data is dataset.data:
         return source
-    return _data_array(dataset.data, variable, dataset.vdims)
+
+    # Dataset.to can link every frame to the unsliced cube. Transforms such
+    # as rasterization can instead replace the variable or drop its metadata.
+    frame = _data_array(element.data, source.name, frame_dims)
+    if frame is not None and frame.name == source.name and ATTR_NAME in frame.attrs:
+        names = frame_coordinates(get_annotations(frame)["annotations"])
+        if names and names.issubset(frame.coords):
+            return frame
+    return source
 
 
 def _is_computed_histogram(element):
@@ -142,8 +177,9 @@ def annotation_hook(
     ``source_for_frame(plot, element)`` selects the DataArray or Dataset on
     every hook invocation, including frames with linked xarray data. Return
     None to clear the layer for that frame. Without a callback, the hook uses
-    the current frame's linked xarray data when available and falls back to
-    ``obj``. Use ``variable`` to select a Dataset data variable when it cannot be inferred.
+    the annotated xarray slice for selectors and tracks, falling back to the
+    linked source and then ``obj``. Use ``variable`` to select a Dataset data
+    variable when it cannot be inferred.
     Explicit ``x`` and ``y`` bindings refer to the displayed axes, including
     after axis swapping.
     """
@@ -172,20 +208,16 @@ def annotation_hook(
             if fallback is not None:
                 selected = fallback.name
 
-        linked, plotted = {}, {}
+        linked, plotted = [], []
         for member in element.traverse(specs=[Element]):
             dims = source_dims(member)
             source = _linked_source(member, selected, dims)
             if source is None or (selected is not None and source.name != selected):
                 continue
-            key = _annotation_source_key(source)
-            linked[key] = source
+            linked.append(source)
             if any(dim.name == source.name for dim in dims):
-                plotted[key] = source
-        candidates = plotted or linked
-        if len(candidates) == 1:
-            return next(iter(candidates.values()))
-        return None
+                plotted.append(source)
+        return _shared_source(plotted or linked)
 
     def render_frame(plot, element, previous):
         backend = plot.renderer.backend

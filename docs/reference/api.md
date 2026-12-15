@@ -25,6 +25,18 @@ Construct a builder targeting a DataArray or one Dataset variable. Construction 
 
 Return a detached, normalized v1 document. When the attribute is missing, return `{"version": 1, "annotations": []}`. Raise `AnnotationError` on malformed JSON, unsupported versions, invalid fields or intrinsic geometry. If `validate_coords=True`, also validate coordinate names and dtypes against the target.
 
+The result includes all stored definitions, even when called on a single slice. Use this document for edits that must preserve other frames.
+
+### `resolve_annotations(obj, *, variable=None) -> dict`
+
+Return a detached v1 document for a single frame, with selectors removed, matching overrides applied and track references replaced by concrete values. Pass a slice such as `cube.sel(time=20)`. This function needs no plotting backend and does not check which axes are displayed.
+
+Nonmatching marks and marks with missing track samples (`NaN` or `NaT`) are omitted. A missing or nonscalar coordinate needed to resolve a frame, or invalid geometry after substitution, raises `AnnotationError`. The [plotting adapters](rendering.md#frame-updates) report these failures per mark.
+
+### `track(name) -> dict`
+
+Return a geometry reference such as `{"track": "peak_x"}`. The named xarray coordinate supplies one scalar per frame. Use a track wherever a geometry scalar is expected, including individual components of positions, bounds, vertices, radii and angles. For example, `point(("x", "y"), (track("peak_x"), 8))` follows a moving peak along x. See the [image stack tutorial](../tutorials/images.md#image-stacks).
+
 ### `set_annotations(obj, document, *, variable=None) -> None`
 
 Replace the attribute with compact, ASCII-escaped JSON. Accept a mapping containing `version` and `annotations`. Normalize supported NumPy and Python scalar/container values, then validate structure, geometry and target coordinates. A failed operation leaves the original attribute untouched. Existing corrupt metadata can be replaced without decoding it first.
@@ -52,7 +64,7 @@ Construct directly with `Annotator(obj, *, variable=None)` or use `annotate(obj,
 | `.document` | Property returning a detached document; coordinate checking is not performed on reads. |
 | `.add(annotation)` | Append one raw mapping conforming to the schema. |
 | `.extend(annotations)` | Append a sequence of raw mappings in one atomic operation. |
-| `.remove(id)` | Remove the annotation with the given explicit ID. `KeyError` if absent; `AnnotationError` if the ID is not a nonempty string. |
+| `.remove(id, *, sel=None)` | Remove all definitions with that ID. Supply `sel` to remove only the definition with that exact selector. Raises `KeyError` if absent and `AnnotationError` for invalid input. |
 | `.clear()` | Remove all metadata, including corrupt metadata. |
 
 `add`, `extend` and `remove` check the full resulting document against the current array before writing.
@@ -73,19 +85,20 @@ In these signatures, `coord` is one coordinate name; `coords` is a sequence of t
 | `circle(coords, center, radius, **options)` | Convenience method; writes an ellipse with equal radii. |
 | `polygon(coords, vertices, **options)` | Simple closed polygon with at least three distinct vertices. |
 | `polyline(coords, vertices, **options)` | Open path with at least two vertices. |
-| `text(coords, at, label, *, id=None, label_style=None)` | Standalone nonempty plain-text label. |
+| `text(coords, at, label, *, id=None, label_style=None, sel=None)` | Standalone nonempty plain-text label. |
 
-For all methods except `text`, `**options` accepts:
+Every geometry method accepts `id` and `sel`. For `text`, supply the label as a required argument and style it with `label_style`. The other methods accept the following options.
 
 | Keyword | Type and behaviour |
 | --- | --- |
-| `id` | Optional nonempty string, unique within the document. |
+| `id` | Optional nonempty string, unique per selector. Reuse an ID with a different selector to override a mark on particular frames. |
+| `sel` | Optional nonempty mapping of coordinate names to exact scalar labels. All entries must match. Omit for a mark shared across frames. |
 | `label` | Optional nonempty plain-text string. |
 | `style` | Optional mapping of geometry-specific style keys. |
-| `label_style` | Optional mapping of label styling; requires a label. |
+| `label_style` | Optional mapping of label styling. Requires a label, which an override can inherit. |
 | Style keywords | Individual geometry-specific keys, merged into `style`. Duplicate keys across the two forms raise `AnnotationError`. |
 
-For `text`, styling is provided only through `label_style`. The complete set of allowed keys, ranges, and renderer defaults is given in [styles and labels](styles.md).
+See [frame definitions](schema.md#frame-definitions) for precedence and [styles and labels](styles.md) for allowed keys, ranges and defaults.
 
 ## Example: the two styling forms
 

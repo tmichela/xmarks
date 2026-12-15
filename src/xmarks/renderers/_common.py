@@ -12,7 +12,15 @@ from typing import Literal
 import numpy as np
 import xarray as xr
 
-from .._validation import AnnotationError, _axis_kind, _coordinate_value, _polygon_has_area, _timestamp, target
+from .._frames import resolve_frame
+from .._validation import (
+    AnnotationError,
+    _axis_kind,
+    _coordinate_value,
+    _polygon_has_area,
+    _timestamp,
+    target,
+)
 from ..api import XarrayObject, get_annotations
 
 BackendScalar = int | float | Fraction | np.datetime64
@@ -383,14 +391,17 @@ def create_layer(
         annotations = get_annotations(da)["annotations"]
         resolved: list[ResolvedAnnotation] = []
         skipped: list[SkippedAnnotation] = []
-        if annotations:
-            bindings = _resolve_axes(da, explicit, inferred_axes)
-            encode = make_encoder()
-            for i, annotation in enumerate(annotations):
+        axes = None
+        for i, annotation, reason in resolve_frame(da, annotations):
+            if reason is None:
+                if axes is None:
+                    axes = _resolve_axes(da, explicit, inferred_axes), make_encoder()
                 try:
-                    resolved.append(_resolve(annotation, da, bindings, encode))
+                    resolved.append(_resolve(annotation, da, *axes))
+                    continue
                 except (AnnotationError, OverflowError) as exc:
-                    skipped.append(SkippedAnnotation(i, annotation["type"], annotation.get("id"), str(exc)))
+                    reason = str(exc)
+            skipped.append(SkippedAnnotation(i, annotation["type"], annotation.get("id"), reason))
         return build(tuple(resolved)), tuple(skipped)
 
     layer = AnnotationLayer(prepare, replace, set_visible)

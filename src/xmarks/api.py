@@ -7,16 +7,43 @@ from typing import Any
 
 import xarray as xr
 
+from ._frames import resolve_frame
 from ._validation import (
     ATTR_NAME,
     VERSION,
     AnnotationError,
+    _selector_inputs,
+    _selector_key,
     decode,
+    normalize,
     target,
     validated,
 )
 
 XarrayObject = xr.DataArray | xr.Dataset
+
+
+def track(name: str) -> dict[str, str]:
+    """Reference an xarray coordinate that supplies one geometry scalar per frame."""
+    if not isinstance(name, str) or not name or name == "$value":
+        raise AnnotationError("track requires a nonempty coordinate name other than '$value'")
+    return {"track": name}
+
+
+def resolve_annotations(obj: XarrayObject, *, variable: str | None = None) -> dict:
+    """Return a detached, concrete document for the selected xarray frame.
+
+    Missing track samples hide a mark. Unresolved coordinates and invalid
+    tracked geometry raise AnnotationError. Use get_annotations for editing.
+    """
+    da = target(obj, variable)
+    doc = get_annotations(da)
+    resolved = []
+    for index, mark, reason in resolve_frame(da, doc["annotations"]):
+        if reason is not None:
+            raise AnnotationError(f"/annotations/{index}: {reason}")
+        resolved.append(mark)
+    return {"version": VERSION, "annotations": resolved}
 
 
 def get_annotations(obj: XarrayObject, *, variable: str | None = None, validate_coords: bool = False) -> dict:
@@ -79,12 +106,19 @@ class Annotator:
         """Append a raw annotation object."""
         return self.extend([annotation])
 
-    def remove(self, id: str) -> Annotator:
-        """Remove an annotation by its explicit ID; raise KeyError if absent."""
+    def remove(self, id: str, *, sel: Mapping | None = None) -> Annotator:
+        """Remove all definitions of an ID, or just one exact selection."""
         if not isinstance(id, str) or not id:
             raise AnnotationError("id must be a nonempty string")
         doc = self.document
-        remaining = [a for a in doc["annotations"] if a.get("id") != id]
+        key = None
+        if sel is not None:
+            da = target(self._obj, self._variable)
+            key = _selector_key(normalize(_selector_inputs(sel, da)), da)
+        remaining = [
+            a for a in doc["annotations"]
+            if a.get("id") != id or (key is not None and _selector_key(a.get("sel", {})) != key)
+        ]
         if len(remaining) == len(doc["annotations"]):
             raise KeyError(id)
         doc["annotations"] = remaining
@@ -97,8 +131,11 @@ class Annotator:
 
     def _add(self, kind: str, geometry: dict, *, label: str | None = None,
              id: str | None = None, style: Mapping | None = None,
-             label_style: Mapping | None = None, **style_options: Any) -> Annotator:
+             label_style: Mapping | None = None, sel: Mapping | None = None,
+             **style_options: Any) -> Annotator:
         a = {"type": kind, **geometry}
+        if sel is not None:
+            a["sel"] = sel
         if id is not None:
             a["id"] = id
         if label is not None:
@@ -141,11 +178,11 @@ class Annotator:
         return self._add("rectangle", {"coords": coords, "bounds": bounds}, **options)
 
     def ellipse(self, coords: Sequence[str], center: Sequence, radii: Sequence,
-                angle_deg: float = 0, **options: Any) -> Annotator:
+                angle_deg: float | Mapping[str, str] = 0, **options: Any) -> Annotator:
         """Ellipse, with positive semiaxes and counterclockwise data-space rotation."""
         return self._add("ellipse", {"coords": coords, "center": center, "radii": radii, "angle_deg": angle_deg}, **options)
 
-    def circle(self, coords: Sequence[str], center: Sequence, radius: float, **options: Any) -> Annotator:
+    def circle(self, coords: Sequence[str], center: Sequence, radius: float | Mapping[str, str], **options: Any) -> Annotator:
         """Convenience alias for an ellipse with equal radii in data units."""
         return self.ellipse(coords, center, (radius, radius), **options)
 
@@ -158,9 +195,9 @@ class Annotator:
         return self._add("polyline", {"coords": coords, "vertices": vertices}, **options)
 
     def text(self, coords: Sequence[str], at: Sequence, label: str, *, id: str | None = None,
-             label_style: Mapping | None = None) -> Annotator:
+             label_style: Mapping | None = None, sel: Mapping | None = None) -> Annotator:
         """Standalone plain-text label at a data position."""
-        return self._add("text", {"coords": coords, "at": at}, label=label, id=id, label_style=label_style)
+        return self._add("text", {"coords": coords, "at": at}, label=label, id=id, label_style=label_style, sel=sel)
 
 
 def annotate(obj: XarrayObject, *, variable: str | None = None) -> Annotator:

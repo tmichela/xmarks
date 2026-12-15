@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Scientific plot annotations, version 1",
-  "description": "Backend-independent 2D Cartesian plot annotations, stored as JSON in the xmarks attribute of an xarray variable. This schema validates structure; coordinate resolution, finite numbers, unit handling, geometry validity, and unique ids require semantic validation.",
+  "description": "Backend-independent 2D Cartesian plot annotations, stored as JSON in the xmarks attribute of an xarray variable. This schema validates structure; coordinate resolution, finite numbers, unit handling, geometry validity, and ID and selector consistency require semantic validation.",
   "type": "object",
   "properties": {
     "version": {
@@ -81,10 +81,77 @@
         }
       ]
     },
+    "frameCoord": {
+      "type": "string",
+      "minLength": 1,
+      "not": {
+        "const": "$value"
+      }
+    },
+    "selector": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/frameCoord"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/scalar"
+      },
+      "description": "Exact frame labels. All must match. A more specific selection overrides a less specific selection with the same ID. Later definitions win ties."
+    },
+    "track": {
+      "type": "object",
+      "properties": {
+        "track": {
+          "$ref": "#/$defs/frameCoord"
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "additionalProperties": false,
+      "description": "Read the selected scalar value of this xarray coordinate. A missing sample hides the mark."
+    },
+    "geometryScalar": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/scalar"
+        },
+        {
+          "$ref": "#/$defs/track"
+        }
+      ]
+    },
+    "geometryNumber": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/track"
+        }
+      ]
+    },
+    "labelSource": {
+      "anyOf": [
+        {
+          "required": [
+            "label"
+          ]
+        },
+        {
+          "required": [
+            "id",
+            "sel"
+          ]
+        }
+      ],
+      "description": "Label styling requires a label, either here or inherited from a less specific definition."
+    },
     "position": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/scalar"
+        "$ref": "#/$defs/geometryScalar"
       },
       "minItems": 2,
       "maxItems": 2
@@ -92,7 +159,7 @@
     "numericPosition": {
       "type": "array",
       "items": {
-        "type": "number"
+        "$ref": "#/$defs/geometryNumber"
       },
       "minItems": 2,
       "maxItems": 2
@@ -335,7 +402,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -349,7 +419,7 @@
           "$ref": "#/$defs/coordRef"
         },
         "value": {
-          "$ref": "#/$defs/scalar"
+          "$ref": "#/$defs/geometryScalar"
         },
         "style": {
           "$ref": "#/$defs/strokeStyle"
@@ -362,10 +432,10 @@
       ],
       "additionalProperties": false,
       "description": "Line at a data coordinate, spanning the visible frame along the other axis.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "band": {
@@ -377,7 +447,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -393,7 +466,7 @@
         "range": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/scalar"
+            "$ref": "#/$defs/geometryScalar"
           },
           "minItems": 2,
           "maxItems": 2,
@@ -410,10 +483,10 @@
       ],
       "additionalProperties": false,
       "description": "Shaded interval spanning the visible frame along the other axis.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "point": {
@@ -425,7 +498,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -452,10 +528,10 @@
       ],
       "additionalProperties": false,
       "description": "Marker at a data position; marker size is in screen pixels.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "segment": {
@@ -467,7 +543,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -498,10 +577,10 @@
       ],
       "additionalProperties": false,
       "description": "Finite line segment between two data positions.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "arrow": {
@@ -513,7 +592,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -544,10 +626,10 @@
       ],
       "additionalProperties": false,
       "description": "Directed segment, arrowhead at end.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "rectangle": {
@@ -559,7 +641,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -592,10 +677,10 @@
       ],
       "additionalProperties": false,
       "description": "Axis-aligned rectangular region.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "ellipse": {
@@ -607,7 +692,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -626,15 +714,22 @@
         "radii": {
           "type": "array",
           "items": {
-            "type": "number",
-            "exclusiveMinimum": 0
+            "oneOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "$ref": "#/$defs/track"
+              }
+            ]
           },
           "minItems": 2,
           "maxItems": 2,
           "description": "Positive semiaxis lengths in respective coordinate units, before rotation."
         },
         "angle_deg": {
-          "type": "number",
+          "$ref": "#/$defs/geometryNumber",
           "description": "Counterclockwise rotation in the stored numeric coordinate plane, before display transforms.",
           "default": 0
         },
@@ -650,10 +745,10 @@
       ],
       "additionalProperties": false,
       "description": "Ellipse in numeric data coordinates; circle is equal radii. Render as data-space path if needed.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "polygon": {
@@ -665,7 +760,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -696,10 +794,10 @@
       ],
       "additionalProperties": false,
       "description": "Simple polygon with no holes; automatically closes last vertex to first. No self intersections.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "polyline": {
@@ -711,7 +809,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -742,10 +843,10 @@
       ],
       "additionalProperties": false,
       "description": "Open path through ordered vertices.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
+      "dependentSchemas": {
+        "label_style": {
+          "$ref": "#/$defs/labelSource"
+        }
       }
     },
     "text": {
@@ -757,7 +858,10 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional identifier; must be unique within the annotation document."
+          "description": "Optional identifier, unique for each selection. Shared IDs refer to one mark."
+        },
+        "sel": {
+          "$ref": "#/$defs/selector"
         },
         "label": {
           "type": "string",
@@ -781,12 +885,7 @@
         "label"
       ],
       "additionalProperties": false,
-      "description": "Standalone text anchored at a data position.",
-      "dependentRequired": {
-        "label_style": [
-          "label"
-        ]
-      }
+      "description": "Standalone text anchored at a data position."
     }
   }
 }
